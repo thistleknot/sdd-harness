@@ -15,7 +15,7 @@ Use role labels as task contracts over the current harness's available models an
 | Scout / reader / transcriber | Haiku 5.5 low (openai: luna low; ollama: Qwen3.5 0.8B) | Reads broadly and returns pointer-rich digests; also transcribes (logs, audio, OCR, verbatim copy-out) without judging. | Read-only by default; writes only transcription and easy single-file fill-in under the Scout-tier gates in `AGENTS.md`. |
 | Ranger / strategist | Sonnet 5.5 medium (OpenAI: Terra 6.1 medium) | Decomposes objectives, scouts dependencies, implements coordinated multi-file changes, owns acceptance, and provides tier-2 support. | Read/write tools; no nested dispatch. |
 | Single-file editor / Fighter / doer | Sonnet 5.5 low | Implements a task scoped to one file and runs its named check. | Read/write tools for the assigned file. |
-| Oracle | Opus 5.5 medium | Plans when requested, diagnoses failures, replans. | Consult mode is read-only. Fix mode may edit only assigned files and run named checks. |
+| Oracle | Opus 5.5 medium | Directs smaller-model research, decides strategic questions, plans when requested, diagnoses failures, replans. | Consult mode is read-only. Fix mode may edit only assigned files and run named checks. Native delegation limits apply. |
 
 ## Plan before implementation
 
@@ -62,7 +62,9 @@ Each task gets up to five attempts, then a replan. Each task climbs on its own c
 Every Oracle task declares one mode:
 
 - `Consult`: inspect evidence and return a bounded diagnosis or plan; do not mutate files or run commands.
-- `Fix`: implement the assigned change, run only the named checks, and return changed paths and results. Do not dispatch or delegate to another agent.
+- `Fix`: implement the assigned change, run only the named checks, and return changed paths and results.
+
+Oracle delegates bounded research to available smaller-model agents and owns the judgment. When native delegation is unavailable, the Dispatcher arranges research for Oracle.
 
 If the dispatch omits a mode, use `Consult`. If a Fix assignment omits file scope or checks, report the missing contract and do not guess. Ranger remains accountable for integration and acceptance. Tool allowlists constrain available actions; prompts and task scopes are instructions, not a filesystem sandbox.
 

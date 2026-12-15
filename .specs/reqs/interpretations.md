@@ -1,3 +1,9 @@
+## CURRENT 2026-12-14 — Oracle directs research and makes the strategic decision
+
+- Decision (decider: human operator): Oracle is the executive for its assignment. It uses available smaller-model agents for bounded research and evidence gathering, reviews what they raise, and owns the strategic judgment and resulting direction.
+- Basis: operator instruction 2026-12-14. Where the native harness cannot delegate from Oracle, the Dispatcher arranges the research and returns it to Oracle. Native permissions and explicit task scope still govern.
+- Supersedes: the prohibition on Oracle delegation in the shared prompt and Oracle profile. Direct Fix remains available for an explicitly scoped small change.
+
 ## CURRENT 2026-12-14 — Constitution numbering: the second "Amendment 5 / Article XIV" becomes "Amendment 5b / Article XIV-b"
 
 - Decision (decider: human operator, chose a rename over an erratum): two amendments were both adopted 2026-09-14 under "Amendment 5 / Article XIV". "Separate the Label from the Thing Labelled" keeps Amendment 5 / Article XIV; "Metrics Do Not Transfer By Adjacency" is now Amendment 5b / Article XIV-b. Only the two headings changed; no article text changed and Amendment 6 / Article XV is untouched. The clarification lives here, not in `constitution.md`, which is imported into every session.

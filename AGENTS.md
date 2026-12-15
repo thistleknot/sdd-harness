@@ -710,7 +710,7 @@ Follow native role boundaries in every handoff.
 | Scout | Lookout, transcription, and easy fill-in of a supplied skeleton | Scout-tier model at low effort; read-only with paths, symbols, excerpts, and uncertainty, and writes only under the Scout-tier gates |
 | Ranger | Owns spec repair, task decomposition, shared interfaces, multi-file delivery, integration, and acceptance | Generalist model at a higher thinking tier (escalated to before Oracle); authorized write scope, with no nested dispatch |
 | Fighter | Implements the exact scoped change and runs the named check | Tactical coding model (task-specific coding think tokens); one owned file, with no independent scope change |
-| Oracle | Plans dispatched work, challenges strategic choices, and diagnoses or replans stuck work | Specialized reasoning model (with optionally some coding; if it cannot code, it only points out where to look and Ranger/Fighter edits); writes directly (`Fix`) when cheaper than instructing a weaker model (e.g., a one-line change), otherwise returns targeted instructions (`Consult`) |
+| Oracle | Directs research, decides strategic questions, plans dispatched work, and diagnoses or replans stuck work | Specialized reasoning model; uses smaller-model agents for bounded research where available, reviews their evidence, and owns the judgment; may perform a scoped `Fix` when cheaper than delegating |
 
 ### Intake, planning, and handoff
 
@@ -872,10 +872,16 @@ Gates for both:
 
 ### Oracle modes and acceptance
 
+- Oracle acts as the executive for its assignment. Delegate bounded research
+  and evidence gathering to available smaller-model agents, with the question,
+  source scope, and expected evidence specified. Review their findings, verify
+  decision-critical evidence, and retain responsibility for the decision and
+  direction. When native delegation is unavailable, request the Dispatcher to
+  arrange the research and return it; report the limitation if that is unavailable.
 - **Consult** returns a bounded read-only diagnosis or plan from supplied and
   authorized source evidence.
 - **Fix** changes only explicitly assigned files and runs the named checks.
-  Scope and verification are required. Oracle does not delegate.
+  Scope and verification are required.
 - Send the Oracle expected and actual results, provenance, applicable
   requirements and use case, pertinent paths and versions, prior attempts, and
   the next discriminating check.

@@ -22,6 +22,7 @@
 
 1. When the operator submits a request, if it is a question, the Dispatcher answers it; if it asks for evidence, the Dispatcher sends it to Scout.
 2. When the request is a planning request (operator names Oracle, `architect`/`plan` keyword, or plan mode), the Dispatcher enters at Oracle by name, and Oracle writes the ledger of work units. Otherwise, when the request is not yet a work unit, the Dispatcher sends it to Ranger.
+   Oracle assigns bounded research to available smaller-model agents and judges the evidence and strategic direction. If its runtime cannot delegate, the Dispatcher arranges that research and returns the results to Oracle.
 3. When Ranger receives an unscoped request or an Oracle ledger, Ranger divides it into work units from the system use case and the file ontology; each unit carries `_Files:`, `_Symbols:` with change kind, `_Verify:` and a layer. Ranger decides per unit whether Oracle plans it.
 4. When a work unit is complete, Scout returns the unit's files and the callers and readers of each changed symbol as pointers.
 5. When Scout's lists arrive, the Dispatcher computes the effective file set and applies the assignment rule: one effective file with no schema, persistence, auth or generated tag goes to Fighter; anything else goes to Ranger.
@@ -68,6 +69,7 @@
 - **BR-003** (step 6): Scout writes only transcription and one-file easy fill-in under the ledger gate; with no ledger row the task is not easy. Source: operator 2026-12-14.
 - **BR-004** (step 2): Scry is a retired name for the Dispatcher. Source: operator and Oracle consult, 2026-12-14.
 - **BR-005** (Preconditions, steps 1-5): role specialization separates strategic reasoning from tactical coding. Orchestrator (Dispatcher) and Oracle are reasoning/strategy roles (broad, TRIZ-level, speaking in intents and function headers, offering guidance to get unstuck). Fighter is a tactical coding role (task-specific coding think tokens). In an OSS harness, Ranger is a generalist model at a higher thinking tier (escalated to before Oracle), and Oracle is a specialized reasoning model with optionally some coding; if Oracle cannot code, it only points out where to look (`Consult`) and Ranger or Fighter implements the fix. When Oracle can edit, it writes directly (`Fix`) if making the change is cheaper than writing out the instructions for a weaker model (e.g., a one-line or small localized edit where the same text would be written either way); otherwise it returns targeted instructions (`Consult`) so a cheaper model does the body work. Bindings in `tiers.toml` stay decoupled from role contracts so the harness can switch agilely between generalist lab models and specialized fine-tuned pairs (e.g., `qwopus3.5-reasoning-128k:4b` for reasoning/orchestration/Oracle and `kestrel-coder-128k:4b` for coding/Fighter). Source: operator 2026-12-14.
+- **BR-006** (step 2, A1): Oracle directs bounded research through available smaller-model agents, evaluates the evidence, and owns the strategic decision. When native delegation is unavailable, Dispatcher arranges the research for Oracle. Source: operator 2026-12-14.
 
 ## Implementation Trace
 

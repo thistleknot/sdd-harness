@@ -75,8 +75,8 @@
   "opencode_agent_permissions": {
     "oracle": {
       "bash": "deny",
-      "edit": "deny",
-      "write": "deny",
+      "edit": "allow",
+      "write": "allow",
       "task": "deny",
       "retrieve-skills_retrieve_skills": "allow",
       "retrieve-skills_read_skill": "allow"

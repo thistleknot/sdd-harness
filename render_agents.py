@@ -919,7 +919,7 @@ def party_agy(schema: dict, party: Party, leader: bool) -> Rendered:
             _, body, _ = _source(role.name)
             description = {
                 "leader": "Strategist and tier-2 support; decomposes objectives and implements multi-file tasks.",
-                "oracle": "High-uncertainty investigator; consult read-only by default, bounded fix only when assigned.",
+                "oracle": "High-uncertainty investigator; plans, diagnoses, and implements edits or bounded fixes when assigned.",
                 "doer": "Implements a scoped contract and runs only its named verification.",
             }[role_key]
             body = body.lstrip("\r\n")

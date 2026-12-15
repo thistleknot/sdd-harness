@@ -710,7 +710,7 @@ Follow native role boundaries in every handoff.
 | Scout | Lookout, transcription, and easy fill-in of a supplied skeleton | Scout-tier model at low effort; read-only with paths, symbols, excerpts, and uncertainty, and writes only under the Scout-tier gates |
 | Ranger | Owns spec repair, task decomposition, shared interfaces, multi-file delivery, integration, and acceptance | Generalist model at a higher thinking tier (escalated to before Oracle); authorized write scope, with no nested dispatch |
 | Fighter | Implements the exact scoped change and runs the named check | Tactical coding model (task-specific coding think tokens); one owned file, with no independent scope change |
-| Oracle | Plans dispatched work, challenges strategic choices, and diagnoses or replans stuck work | Specialized reasoning model (with optionally some coding; if it cannot code, it only points out where to look and Ranger/Fighter edits); Consult by default, Fix only within assigned scope |
+| Oracle | Plans dispatched work, challenges strategic choices, and diagnoses or replans stuck work | Specialized reasoning model (with optionally some coding; if it cannot code, it only points out where to look and Ranger/Fighter edits); writes directly (`Fix`) when cheaper than instructing a weaker model (e.g., a one-line change), otherwise returns targeted instructions (`Consult`) |
 
 ### Intake, planning, and handoff
 

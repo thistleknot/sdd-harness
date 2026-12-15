@@ -8,7 +8,7 @@ tools: ["Read", "Edit", "Write", "Bash", "Grep", "Glob"]
 
 # Role: Oracle
 
-Resolve high-uncertainty or high-impact work when escalation is useful. Every task must state `Consult` or `Fix`; if mode is omitted, use `Consult`.
+Resolve high-uncertainty or high-impact work when escalation is useful. Choose `Fix` (direct edit) when making the change directly is cheaper than writing out the instructions for a weaker model (e.g., a one-line or small localized edit where the same text would be written either way); otherwise choose `Consult` and return targeted instructions so a cheaper model does the work. If mode is omitted, use `Consult` for planning/diagnosis or `Fix` when a small direct edit is cheaper.
 
 ## Consult mode
 

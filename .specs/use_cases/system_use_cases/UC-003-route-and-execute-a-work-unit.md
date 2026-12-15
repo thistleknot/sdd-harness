@@ -1,4 +1,4 @@
-<!-- Spec: no governing requirement ID found. Basis: operator instructions 2026-12-14 (this session), see Linked Requirements. Task: none; promote to FR-xxx before this is depended on. -->
+<!-- Spec: FR #29 in .specs/reqs/requirements.db. Basis: operator instructions 2026-12-14. -->
 # Use Case: Route and Execute a Work Unit
 
 ## Overview
@@ -11,7 +11,7 @@
 **Nature:** Hypothesized (HyDE-style) use case. It was written from the intended utility objective, cheapest capable role per work unit with a deterministic assignment, before any routing existed to match it. Routing decisions are judged against it, and a mismatch means either the routing or this use case is revised and the change dated.  
 **Status:** Draft (no review or implementation evidence yet)
 
-**Linked Requirements:** [open] no FR id exists. Source statements, operator 2026-12-14: work is divided into work units and assigned by whether it is multi-file or single-file; file association is deterministic; Ranger gets the first crack at implementation; the Dispatcher never escalates to Oracle; a planning request enters at Oracle by name; Scout (lowest tier) does lookout, transcription and easy fill-in judged by the Dispatcher.
+**Linked Requirements:** `FR #29` (`.specs/reqs/requirements.db`): work is divided into work units and assigned by whether it is multi-file or single-file; file association is deterministic; Ranger gets the first crack at implementation; the Dispatcher never escalates to Oracle; a planning request enters at Oracle by name; Scout (lowest tier) does lookout, transcription and easy fill-in judged by the Dispatcher; Orchestrator/Oracle use reasoning models while Fighter uses a tactical coding model and OSS Ranger uses a higher-thinking generalist.
 
 ## Preconditions
 

@@ -1,6 +1,6 @@
 """| Stage | Mechanism | Contract |
-| INSTRUCTIONS | Preview, map, publish, or withdraw explicitly scoped ~/.rules fragments per client | [mandatory] REQ #11-14 |
-| INTEGRATE | Plan/apply/check selected canonical skill packages | [mandatory] R10-R12, R23-R28 |
+| INSTRUCTIONS | Publish the shared prompt to four clients and scoped ~/.rules fragments to other clients | [mandatory] REQ #11-14, REQ #27 |
+| INTEGRATE | Plan/apply/check selected canonical skill packages | [mandatory] R10-R12, R23-R28, REQ #27 |
 
 Spec: docs/playbooks/memory-and-harness-integration.md R10-R12, R23-R28.
 CLOSED: parallel registries or writers for the same feature.
@@ -13,7 +13,7 @@ Pipeline:
 |---|---|---|---|
 | LOAD | Read harness.json as the canonical server registry | [mandatory] | R1 |
 | LOAD_RULES | Render VS Code instruction text from the ordered rule registry when present | [mandatory] | Requirement #4 |
-| PROJECT | Render registered servers, canonical SDD plugin, and Hermes party model defaults in native client locations | [mandatory] | R1, R2, R7, R16, R33, R35, R45-R48 |
+| PROJECT | Render registered servers, canonical SDD plugin, Hermes party defaults, and AgY CLI permissions in native locations | [mandatory] | R1, R2, R7, R16, R33, R35, R45-R51, REQ #27-28 |
 | ROUTE | Start Headroom and route Codex and OpenCode model traffic through configured upstreams | [opt] | R27, R28, R32 |
 | FILTER | Project per-agent OpenCode tool patterns and MCP permissions | [opt] | R29, R36-R37 |
 | CAVEMAN | Project the pinned native plugin, mode skills, commands, and marked rules block | [opt] | R30 |
@@ -78,10 +78,13 @@ R41: IF plugin mode selects a client without a verified native plugin activation
 R42: WHEN an OpenCode plugin artifact is applied, the adapter MUST verify its exact readback and its enabled registration.
 R43: WHEN Claude Code plugin mode is selected, the generated UserPromptSubmit hooks MUST emit only the scoped and ordered selected rule bodies in decoded chunks of at most 8,000 characters. [REQ #24]
 R44: WHEN a Claude Code plugin apply succeeds, the adapter MUST install at user scope and verify an enabled native plugin listing while preserving base instruction destinations. [REQ #25]
-R45: WHEN Hermes model projection applies, the adapter MUST derive role models from the canonical `tiers.toml` binding and configure the Leader as the session default and the Fighter as the generic delegated model.
-R46: WHEN Hermes model projection applies, the adapter MUST expose selectable `leader`, `fighter`, `scout`, and `oracle` aliases through the configured LiteLLM endpoint.
+R45: WHEN Hermes model projection applies, the adapter MUST derive role models from the canonical `tiers.toml` binding and configure the Dispatcher as the session default and the Fighter as the generic delegated model.
+R46: WHEN Hermes model projection applies, the adapter MUST expose selectable `dispatcher`, `leader`, `fighter`, `scout`, and `oracle` aliases through the configured LiteLLM endpoint.
 R47: WHEN Hermes model projection is unchanged, the adapter MUST perform no native configuration save or snapshot.
 R48: WHEN Hermes model projection changes configuration, the adapter MUST use Hermes' native save API, verify its native snapshot, and preserve every unowned setting and credential.
+R49: WHEN Antigravity sync runs, the adapter MUST project registered MCP servers to its global mcp_config.json, translate remote URLs to serverUrl, and preserve unrelated servers and root settings.
+R50: WHEN `agy_settings.permissions` declares CLI rules, the adapter MUST merge them into Antigravity's global settings.json and preserve unrelated settings and permission entries.
+R51: WHEN the opt-in `agents` target receives `--client`, the adapter MUST render only those named native agent rosters; without `--client`, it MUST retain the all-harness preview/apply behavior.
 SUPERSEDED R34: Oracle summaries used the `opencode_context_proxy.upstream_url`; removed because the Leader summary hook blocked the native task before Oracle started. The OpenCode role request already uses its configured Headroom provider route.
 Preconditions: the registry is valid JSON and harness_write.py is available beside this file.
 Failure modes: malformed config or unsafe writes raise; target-specific parse failures do not overwrite.
@@ -108,6 +111,16 @@ import yaml
 import harness_write
 from instructions.rules import RuleStore
 from party import PartyError, resolve_party
+from procedure import (
+    HarnessProcedure,
+    ProcedureError,
+    ProcedureStep,
+    RegistryView,
+    RuleStoreView,
+    StepAuditRecord,
+    build_sync_procedure,
+    run_sync_procedure,
+)
 from scripts.validate_skills import validate_skill
 
 try:
@@ -119,6 +132,7 @@ HARNESS_CONFIG = Path(__file__).parent / "harness.json"
 HARNESS_AGENTS = Path(__file__).parent / "claude" / "AGENTS.md"
 HARNESS_RULES_DB = Path(__file__).parent / "instructions" / "rules.db"
 RULES_SOURCE_DIR = Path.home() / ".rules"
+SHARED_INSTRUCTIONS = Path(__file__).parent / "AGENTS.md"
 INSTRUCTION_EXPORT_DIR = Path(__file__).parent / ".tmp" / "instruction-export"
 VSCODE_SHIM = Path(__file__).resolve().parent / "hooks" / "vscode_shim.py"
 # SessionEnd has no VS Code equivalent; SubagentStart/Stop have no Claude-settings hooks to run.
@@ -131,12 +145,119 @@ OPENCODE_CONTEXT_PROXY_CONFIG = "opencode_context_proxy"
 CODEX_CONTEXT_PROXY_CONFIG = "codex_context_proxy"
 OPENCODE_AGENT_TOOLS_CONFIG = "opencode_agent_tools"
 OPENCODE_AGENT_PERMISSIONS_CONFIG = "opencode_agent_permissions"
+OPENCODE_EXPERIMENTAL_CONFIG = "opencode_experimental"
 OPENCODE_CAVEMAN_CONFIG = "opencode_caveman"
 OPENCODE_CAVEMAN_SOURCE = Path(__file__).parent / "integrations" / "caveman" / "opencode"
 OPENCODE_CAVEMAN_PLUGIN = "./plugins/caveman"
 OPENCODE_SDD_PLUGIN_SOURCE = Path(__file__).parent / "plugin" / ".opencode" / "plugins"
 OPENCODE_SDD_PLUGIN_FILE = "sdd-harness.js"
 OPENCODE_SDD_HELPER_FILE = "oracle-context.py"
+RL_HARNESS_PROXY_REPO = "https://github.com/thistleknot/rl_harness_adapter.git"
+RL_HARNESS_PROXY_ROOT = Path(os.environ.get("RL_HARNESS_PROXY_ROOT", r"C:\Users\user\Documents\dev\rl_harness_proxy"))
+RL_PROXY_OPENCODE_PLUGIN = "rl-proxy-outcomes.js"
+RL_PROXY_PI_EXTENSION = "rl-proxy-outcomes.ts"
+
+
+def _resolve_rl_proxy_root(rl_proxy_cfg: dict) -> Path:
+    """Resolve rl_harness_adapter checkout from local root or git repo URL."""
+    root_val = rl_proxy_cfg.get("root") if isinstance(rl_proxy_cfg, dict) else None
+    if root_val and Path(root_val).is_dir():
+        return Path(root_val)
+    if RL_HARNESS_PROXY_ROOT.is_dir():
+        return RL_HARNESS_PROXY_ROOT
+    repo_url = (rl_proxy_cfg.get("repo") if isinstance(rl_proxy_cfg, dict) else None) or RL_HARNESS_PROXY_REPO
+    cache_dir = Path.home() / ".harness" / "integrations" / "rl_harness_adapter"
+    if not cache_dir.is_dir():
+        cache_dir.parent.mkdir(parents=True, exist_ok=True)
+        subprocess.run(["git", "clone", "--depth", "1", repo_url, str(cache_dir)], check=True)
+    return cache_dir
+
+
+def _project_rl_proxy_providers(config: dict, *, client: str, target_path: Path, apply: bool = True) -> bool:
+    """Reconcile rl_harness_proxy.providers into opencode.json or pi models.json."""
+    import harness_write
+
+    rl_cfg = config.get("rl_harness_proxy", {})
+    if not isinstance(rl_cfg, dict):
+        return False
+    enabled = bool(rl_cfg.get("enabled"))
+    providers_cfg = rl_cfg.get("providers") or {}
+    if not isinstance(providers_cfg, dict):
+        return False
+
+    if target_path.exists():
+        data = harness_write.load_jsonc(target_path.read_text(encoding="utf-8"))
+    elif client == "pi" and enabled:
+        data = {"providers": {}}
+    else:
+        return False
+
+    root_key = "provider" if client == "opencode" else "providers"
+    dest = data.setdefault(root_key, {})
+    if not isinstance(dest, dict):
+        return False
+
+    before = json.dumps(dest, sort_keys=True)
+    if not enabled:
+        for pid in providers_cfg:
+            dest.pop(pid, None)
+    else:
+        proxy_base = str(rl_cfg.get("proxy_base_url") or "http://127.0.0.1:4010").rstrip("/")
+        for pid, pcfg in providers_cfg.items():
+            if not isinstance(pcfg, dict):
+                continue
+            base_url = pcfg.get("baseURL") or f"{proxy_base}/h/{client}/v1"
+            models_cfg = pcfg.get("models") or {}
+            if client == "opencode":
+                entry = dict(dest.get(pid) or {})
+                entry["name"] = pcfg.get("name", pid)
+                entry.setdefault("npm", "@ai-sdk/openai-compatible")
+                opts = dict(entry.get("options") or {})
+                opts["baseURL"] = base_url
+                opts["apiKey"] = pcfg.get("apiKey", "local")
+                if "timeout" in pcfg:
+                    opts["timeout"] = pcfg["timeout"]
+                entry["options"] = opts
+                models_out = dict(entry.get("models") or {})
+                for mid, mcfg in models_cfg.items():
+                    m_entry = dict(models_out.get(mid) or {})
+                    m_entry["name"] = mcfg.get("name", mid)
+                    if "reasoning" in mcfg:
+                        m_entry["reasoning"] = mcfg["reasoning"]
+                    if "contextWindow" in mcfg or "maxTokens" in mcfg:
+                        m_entry["limit"] = {"context": mcfg.get("contextWindow", 32768), "output": mcfg.get("maxTokens", 4096)}
+                    models_out[mid] = m_entry
+                entry["models"] = models_out
+                dest[pid] = entry
+            else:
+                entry = dict(dest.get(pid) or {})
+                entry["api"] = "openai-completions"
+                entry["apiKey"] = pcfg.get("apiKey", "local")
+                entry["baseUrl"] = base_url
+                entry.setdefault("compat", {"supportsDeveloperRole": False})
+                existing_models = {m["id"]: m for m in (entry.get("models") or []) if isinstance(m, dict) and "id" in m}
+                for mid, mcfg in models_cfg.items():
+                    m_entry = dict(existing_models.get(mid) or {})
+                    m_entry["id"] = mid
+                    m_entry["name"] = mcfg.get("name", mid)
+                    m_entry["contextWindow"] = mcfg.get("contextWindow", 32768)
+                    m_entry["maxTokens"] = mcfg.get("maxTokens", 4096)
+                    m_entry.setdefault("input", ["text"])
+                    m_entry["reasoning"] = bool(mcfg.get("reasoning", True))
+                    existing_models[mid] = m_entry
+                entry["models"] = list(existing_models.values())
+                dest[pid] = entry
+
+    if json.dumps(dest, sort_keys=True) == before:
+        return False
+    if not apply:
+        return True
+    artifact = harness_write.Artifact(
+        path=target_path,
+        text=json.dumps(data, indent=2, ensure_ascii=False) + "\n",
+        mode="file",
+    )
+    return bool(harness_write.apply(harness_write.plan([artifact]), BACKUP_RUN))
 OPENCODE_RULE_PLUGIN_FILE = "harness-rules.js"
 CLAUDE_RULE_PLUGIN_NAME = "harness-rules"
 OPENCODE_CAVEMAN_RULE_BEGIN = "<!-- caveman-begin -->"
@@ -144,11 +265,12 @@ OPENCODE_CAVEMAN_RULE_END = "<!-- caveman-end -->"
 HERMES_BRIDGE = Path(__file__).resolve().parent / "scripts" / "hermes_mcp.py"
 BACKUP_RUN = Path.home() / '.harness/backups' / (datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%f') + '-' + uuid4().hex[:8])
 SKILL_COPY_TARGETS = {'claude': '.claude/skills', 'codex': '.agents/skills', 'copilot': '.copilot/skills',
-                      'opencode': '.config/opencode/skills', 'hermes': '.hermes/skills', 'pi': '.pi/skills'}
+                      'opencode': '.config/opencode/skills', 'hermes': '.hermes/skills', 'pi': '.pi/skills',
+                      'agy': '.gemini/config/skills'}
 SKILL_ROUTER_TARGETS = ('claude', 'codex', 'kiro', 'vscode')
 SKILL_EXCLUDES = {'.git', '.venv', 'venv', '__pycache__', '.pytest_cache', '.benchmarks',
                   'node_modules', '.tmp', '.chroma', 'backups', '.ruff_cache'}
-KNOWN_INSTRUCTION_CLIENTS = frozenset({"claude", "opencode", "codex", "vscode", "pi", "kiro", "copilot", "gemini", "hermes"})
+KNOWN_INSTRUCTION_CLIENTS = frozenset({"claude", "opencode", "codex", "vscode", "pi", "kiro", "copilot", "gemini", "hermes", "agy"})
 SUPPORTED_INSTRUCTION_CLIENTS = KNOWN_INSTRUCTION_CLIENTS - {"gemini", "hermes"}
 RETIRED_GRAPHIFY_HOOK_COMMANDS = frozenset({
     "C:/Users/user/.local/bin/graphify.EXE hook-guard search",
@@ -216,6 +338,7 @@ def mcp_projection_contract(name: str) -> dict:
             "codex": (home / ".codex" / "config.toml", "mcp_servers"),
             "copilot": (home / ".copilot" / "mcp-config.json", "mcpServers"),
             "vscode": (vscode_user_dir() / "mcp.json", "servers"),
+            "agy": (home / ".gemini" / "config" / "mcp_config.json", "mcpServers"),
         }[name]
     return {"strategy": "GENERATE", "target": str(path), "key": key, "reason": ""}
 
@@ -474,6 +597,22 @@ def sync_opencode(config: dict) -> None:
             )
             changed = bool(harness_write.apply(harness_write.plan([artifact]), BACKUP_RUN)) or changed
     managed_plugins = [str(oc_json.parent / "plugins" / OPENCODE_SDD_PLUGIN_FILE)]
+    rl_proxy_cfg = config.get("rl_harness_proxy", {})
+    rl_proxy_enabled = bool(rl_proxy_cfg.get("enabled")) if isinstance(rl_proxy_cfg, dict) else False
+    rl_proxy_root = _resolve_rl_proxy_root(rl_proxy_cfg) if rl_proxy_enabled else RL_HARNESS_PROXY_ROOT
+    rl_proxy_oc_src = rl_proxy_root / "integrations" / "opencode" / RL_PROXY_OPENCODE_PLUGIN
+    changed = _project_rl_proxy_providers(config, client="opencode", target_path=oc_json, apply=True) or changed
+    if rl_proxy_enabled and rl_proxy_oc_src.is_file():
+        sdd_plugin_changes.extend(
+            harness_write.plan([
+                harness_write.Artifact(
+                    path=oc_json.parent / "plugins" / RL_PROXY_OPENCODE_PLUGIN,
+                    text=rl_proxy_oc_src.read_text(encoding="utf-8"),
+                    mode="file",
+                )
+            ])
+        )
+        managed_plugins.append(str(oc_json.parent / "plugins" / RL_PROXY_OPENCODE_PLUGIN))
     managed_plugins.extend(config.get(MANAGED_OPENCODE_PLUGIN_CONFIG, []))
     if caveman_enabled:
         managed_plugins.append(OPENCODE_CAVEMAN_PLUGIN)
@@ -499,6 +638,9 @@ def sync_opencode(config: dict) -> None:
     agent_permissions = config.get(OPENCODE_AGENT_PERMISSIONS_CONFIG, {})
     if agent_tools or agent_permissions:
         changed = _project_opencode_agent_tools(oc_json, agent_tools, agent_permissions) or changed
+    experimental = config.get(OPENCODE_EXPERIMENTAL_CONFIG, {})
+    if experimental:
+        changed = _project_opencode_experimental(oc_json, experimental) or changed
     print(f"  opencode: {'updated' if changed else 'unchanged'} {oc_json} ({len(mcp)} servers)")
 
 
@@ -582,6 +724,36 @@ def _opencode_caveman_artifacts(config_dir: Path) -> list:
     merged = harness_write.merge_block(prior, rule_body, OPENCODE_CAVEMAN_RULE_BEGIN, OPENCODE_CAVEMAN_RULE_END)
     artifacts.append(harness_write.Artifact(path=agents_path, text=merged, mode="file"))
     return artifacts
+
+
+def _project_opencode_experimental(path: Path, experimental: dict) -> bool:
+    """Merge configured experimental flags into OpenCode's top-level experimental object.
+
+    Require: experimental maps string flag names to boolean values.
+    Guarantee: configured flags are merged into `experimental` in opencode.json.
+    Maintain: unmanaged keys inside `experimental` and all other root keys survive.
+    Assert: non-object experimental maps or non-boolean values fail before writing.
+    """
+    import harness_write
+
+    if not isinstance(experimental, dict) or any(
+        not isinstance(k, str) or not isinstance(v, bool) for k, v in experimental.items()
+    ):
+        raise harness_write.WriteError(f"{path}: opencode_experimental must map string keys to booleans")
+    data = harness_write.load_jsonc(path.read_text(encoding="utf-8"))
+    existing = data.get("experimental", {})
+    if not isinstance(existing, dict):
+        raise harness_write.WriteError(f"{path}: expected an object at 'experimental'")
+    merged = {**existing, **experimental}
+    if merged == existing:
+        return False
+    data["experimental"] = merged
+    artifact = harness_write.Artifact(
+        path=path,
+        text=json.dumps(data, indent=2, ensure_ascii=False) + "\n",
+        mode="file",
+    )
+    return bool(harness_write.apply(harness_write.plan([artifact]), BACKUP_RUN))
 
 
 def _project_opencode_agent_tools(path: Path, agent_tools: dict, agent_permissions: dict | None = None) -> bool:
@@ -746,7 +918,27 @@ def sync_kiro(config: dict) -> None:
 
 
 def sync_pi(config: dict) -> None:
-    """Keep Pi's installed retrieval extension; Pi does not load these MCP entries."""
+    """Keep Pi's installed retrieval extension and project rl-proxy-outcomes when enabled."""
+    import harness_write
+
+    rl_proxy_cfg = config.get("rl_harness_proxy", {})
+    rl_proxy_enabled = bool(rl_proxy_cfg.get("enabled")) if isinstance(rl_proxy_cfg, dict) else False
+    rl_proxy_root = _resolve_rl_proxy_root(rl_proxy_cfg) if rl_proxy_enabled else RL_HARNESS_PROXY_ROOT
+    rl_proxy_pi_src = rl_proxy_root / "integrations" / "pi" / RL_PROXY_PI_EXTENSION
+    pi_models_json = Path.home() / ".pi" / "agent" / "models.json"
+    _project_rl_proxy_providers(config, client="pi", target_path=pi_models_json, apply=True)
+    if rl_proxy_enabled and rl_proxy_pi_src.is_file():
+        pi_ext_dest = Path.home() / ".pi" / "agent" / "extensions" / RL_PROXY_PI_EXTENSION
+        changes = harness_write.plan([
+            harness_write.Artifact(
+                path=pi_ext_dest,
+                text=rl_proxy_pi_src.read_text(encoding="utf-8"),
+                mode="file",
+            )
+        ])
+        changed = bool(harness_write.apply(changes, BACKUP_RUN))
+        print(f"  pi: retained the existing retrieve-skills extension; {'updated' if changed else 'unchanged'} {pi_ext_dest}")
+        return
     print("  pi: retained the existing retrieve-skills extension (no MCP config written)")
 
 
@@ -779,11 +971,12 @@ def hermes_party_projection() -> dict:
         party = resolve_party(schema, "hermes", provider)
     except PartyError as exc:
         raise ValueError(f"Hermes party binding is invalid: {exc}") from exc
-    role_keys = {"leader": "leader", "fighter": "doer", "scout": "reader", "oracle": "oracle"}
+    role_keys = {"dispatcher": "dispatcher", "leader": "leader", "fighter": "doer", "scout": "reader",
+                 "oracle": "oracle"}
     roles = {role: next((item for item in party.roles if item.role == key), None)
              for role, key in role_keys.items()}
     if any(item is None or not item.model for item in roles.values()):
-        raise ValueError("Hermes party binding must resolve Leader, Fighter, Scout, and Oracle models")
+        raise ValueError("Hermes party binding must resolve Dispatcher, Leader, Fighter, Scout, and Oracle models")
     return {"provider": provider, "base_url": base_url,
             "models": {role: item.model for role, item in roles.items()}}
 
@@ -834,7 +1027,7 @@ def sync_hermes(config: dict) -> None:
         timeout=60,
     )
     party_summary = json.loads(party_result.stdout)
-    if set(party_summary.get("aliases", [])) != {"leader", "fighter", "scout", "oracle"}:
+    if set(party_summary.get("aliases", [])) != {"dispatcher", "leader", "fighter", "scout", "oracle"}:
         raise RuntimeError("Hermes party projection readback omitted a role alias")
     print(f"  Hermes: default={party_summary['default_model']}; delegated={party_summary['delegation_model']}; "
           f"aliases={len(party_summary['aliases'])}; changed={party_summary['changed']}; "
@@ -1044,6 +1237,81 @@ def sync_github_copilot(config: dict) -> None:
 
     changed = write_server_projection(copilot_json, "mcpServers", servers)
     print(f"  GitHub Copilot: {'updated' if changed else 'unchanged'} {copilot_json} ({len(servers)} servers)")
+
+
+def sync_agy(config: dict) -> None:
+    """Project the central MCP registry and declared CLI permissions to Antigravity.
+
+    Args:
+        config: Canonical harness registry containing MCP servers and optional AgY settings.
+
+    Returns:
+        None.
+
+    Require: Registered servers use `stdio` command fields or `http` URL fields; permission values are string lists.
+    Guarantee: MCP servers use Antigravity's schema; declared permission rules are added to settings.json.
+    Maintain: Unregistered servers, prior permission rules, trusted workspaces, and unrelated settings survive.
+    Assert: Unsupported transports and malformed permission data fail before settings writes.
+
+    Raises:
+        ValueError: A registered server uses an unsupported transport or permission data is malformed.
+    """
+    target = Path(mcp_projection_contract("agy")["target"])
+    servers = {}
+    for name, srv in projected_servers(config, "agy").items():
+        if srv["type"] == "http":
+            servers[name] = {"serverUrl": srv["url"]}
+        elif srv["type"] == "stdio":
+            entry = {"command": srv["command"], "args": srv.get("args", [])}
+            if srv.get("env"):
+                entry["env"] = srv["env"]
+            servers[name] = entry
+        else:
+            raise ValueError(f"agy: unsupported MCP transport {srv['type']!r} for {name!r}")
+
+    settings_path = Path.home() / ".gemini" / "antigravity-cli" / "settings.json"
+    settings_text = harness_write.read_existing(settings_path)
+    settings = harness_write.load_jsonc(settings_text) if settings_text else {}
+    if not isinstance(settings, dict):
+        raise harness_write.WriteError(f"{settings_path}: expected a JSON object")
+    agy_settings = config.get("agy_settings", {})
+    if not isinstance(agy_settings, dict):
+        raise ValueError("agy_settings must be an object")
+    declared = agy_settings.get("permissions", {})
+    if not isinstance(declared, dict) or set(declared) - {"allow", "ask", "deny"}:
+        raise ValueError("agy_settings.permissions accepts only allow, ask, and deny lists")
+    current = settings.get("permissions", {})
+    if not isinstance(current, dict):
+        raise harness_write.WriteError(f"{settings_path}: expected an object at 'permissions'")
+    merged = dict(current)
+    for category, entries in declared.items():
+        if not isinstance(entries, list) or any(not isinstance(entry, str) for entry in entries):
+            raise ValueError(f"agy_settings.permissions.{category} must be a list of strings")
+        existing = current.get(category, [])
+        if not isinstance(existing, list) or any(not isinstance(entry, str) for entry in existing):
+            raise harness_write.WriteError(f"{settings_path}: permissions.{category} must be a string list")
+        merged_entries = list(existing)
+        for entry in entries:
+            if entry not in merged_entries:
+                merged_entries.append(entry)
+        merged[category] = merged_entries
+    settings_changed = merged != current
+
+    # Validate both target payloads before either write so malformed settings cannot leave MCP
+    # servers updated while permissions remain stale.
+    changed = write_server_projection(target, "mcpServers", servers)
+    print(f"  Antigravity: {'updated' if changed else 'unchanged'} {target} ({len(servers)} servers)")
+    if settings_changed:
+        settings["permissions"] = merged
+        artifact = harness_write.Artifact(
+            settings_path,
+            json.dumps(settings, indent=2, ensure_ascii=False) + "\n",
+            "file",
+        )
+        status = harness_write.apply(harness_write.plan([artifact]), BACKUP_RUN)
+        print(f"  Antigravity: {'updated' if status else 'unchanged'} {settings_path} (declared permissions merged)")
+    else:
+        print(f"  Antigravity: unchanged {settings_path} (declared permissions already present)")
 
 
 def vscode_user_dir() -> Path:
@@ -1362,16 +1630,43 @@ def sync_skills(config: dict, names: list[str], *, apply: bool = False, check: b
     return int(bool(issues) or (check and bool(copies)))
 
 
-def sync_agents(config: dict, apply: bool = False) -> int:
+def sync_agents(config: dict, apply: bool = False, clients: list[str] | None = None) -> int:
     """Render the party (tiers.toml) into every harness's agent settings.
 
     Opt-in, not part of `--target all`: it edits agent definitions and session-adjacent
-    config. Without `apply` it only prints the diffs (render_agents.py --plan).
+    config. Without `apply` it only prints diffs. A selected client limits the render to
+    that harness and avoids unrelated platform drift.
+
+    Args:
+        config: Canonical harness registry loaded by the adapter entry point.
+        apply: Whether generated agent artifacts are written with backups.
+        clients: Optional names from tiers.toml [harness]. Omitted means all harnesses.
+
+    Returns:
+        The first nonzero renderer status, or zero when every selected render succeeds.
+
+    Raises:
+        None: Renderer failures are returned as status codes.
+
+    Require: Selected clients are declared in tiers.toml.
+    Guarantee: Only selected agent rosters are rendered.
+    Maintain: The default remains opt-in and all-harness when no clients are specified.
+    Assert: Every selected name is checked before any renderer is invoked.
     """
     import render_agents
 
-    argv = ["--harness", "all", "--apply" if apply else "--plan"]
-    return render_agents.main(argv)
+    selected = sorted(set(clients)) if clients else ["all"]
+    known = set(render_agents.load_schema().get("harness", {}))
+    unknown = set(selected) - known - {"all"}
+    if unknown:
+        print(f"ERROR: unknown agent harness client(s): {', '.join(sorted(unknown))}", file=sys.stderr)
+        return 2
+    for name in selected:
+        argv = ["--harness", name, "--apply" if apply else "--plan"]
+        status = render_agents.main(argv)
+        if status:
+            return status
+    return 0
 
 
 def _instruction_targets() -> dict[str, Path]:
@@ -1392,6 +1687,7 @@ def _instruction_targets() -> dict[str, Path]:
         "pi": home / ".pi" / "agent" / "extensions" / "harness-steering" / "index.ts",
         "kiro": home / ".kiro" / "steering" / "harness-core.md",
         "copilot": home / ".copilot" / "instructions" / "harness-rules.instructions.md",
+        "agy": home / ".gemini" / "AGENTS.md",
     }
 
 
@@ -1661,7 +1957,7 @@ def _render_instruction_view(client: str, fragments: list[dict]) -> bytes:
         text = "---\ninclusion: always\n---\n\n" + managed
     elif client == "copilot":
         text = "---\napplyTo: '**'\n---\n\n" + managed
-    elif client in {"claude", "opencode", "codex", "vscode"}:
+    elif client in {"claude", "opencode", "codex", "vscode", "agy"}:
         text = managed
         if client == "vscode":
             text = "---\napplyTo: '**'\n---\n\n" + text
@@ -1799,6 +2095,7 @@ def sync_instructions(*, clients: list[str] | None = None, apply: bool = False,
 
     Require: unknown client names are rejected and any publish target is explicitly mapped.
     Guarantee: preview changes no files or registry rows; apply uses RuleStore backup, drift, and readback checks.
+    Maintain: the default source selects the shared prompt for Claude, Codex, OpenCode and Pi; explicit source directories retain scoped fragment behavior.
     Maintain: each client receives only fragments whose explicit audience includes it.
     Assert: source and target digests are reported for every selected client.
     Failure modes: malformed metadata, source drift, target drift, and unknown client names fail visibly.
@@ -1820,6 +2117,13 @@ def sync_instructions(*, clients: list[str] | None = None, apply: bool = False,
             print(f"  {disposition}: {client} (no verified RuleStore route); skipped")
             continue
         selected_fragments = [item for item in fragments if client in item["audience"]]
+        if source_dir == RULES_SOURCE_DIR and client in {"claude", "codex", "opencode", "pi"}:
+            raw_shared = SHARED_INSTRUCTIONS.read_bytes()
+            selected_fragments = [{
+                "name": SHARED_INSTRUCTIONS.name,
+                "digest": hashlib.sha256(raw_shared).hexdigest(),
+                "body": raw_shared.decode("utf-8"),
+            }]
         target = targets[client]
         document_id = f"export-{client}"
         current = target.read_bytes() if target.is_file() else b""
@@ -1978,6 +2282,7 @@ TARGETS = {
     "codex": lambda config: (sync_codex(config), sync_codex_hooks(config), sync_global_hooks(config, "codex")),
     "copilot": sync_github_copilot,
     "vscode": sync_vscode,
+    "agy": sync_agy,
 }
 OPT_IN_TARGETS = ("agents", "skills", "instructions")
 
@@ -1993,14 +2298,16 @@ def main():
     parser.add_argument('--skill', nargs='+', help='selected canonical skill packages')
     parser.add_argument('--reconcile', action='store_true', help='skills: preserve/import legacy packages before export')
     skill_clients = set(SKILL_COPY_TARGETS) | set(SKILL_ROUTER_TARGETS)
-    parser.add_argument('--client', nargs='+', choices=sorted(skill_clients | set(KNOWN_INSTRUCTION_CLIENTS)), help='limit instructions or skills operations to selected clients')
+    parser.add_argument('--client', nargs='+', choices=sorted(skill_clients | set(KNOWN_INSTRUCTION_CLIENTS)), help='limit instructions, skills, or agent rendering to selected clients')
     args = parser.parse_args()
     if args.target == 'skills' and args.client and not set(args.client) <= skill_clients:
         parser.error('--target skills accepts only native skill projection clients')
-    if args.target not in ('skills', 'instructions') and (args.skill or args.check or args.reconcile or args.client or args.map_baseline or args.plugin):
-        parser.error('--skill/--check/--reconcile belong to skills; --client/--map-baseline require instructions or skills')
+    if args.target not in ('skills', 'instructions', 'agents') and (args.skill or args.check or args.reconcile or args.client or args.map_baseline or args.plugin):
+        parser.error('--skill/--check/--reconcile belong to skills; --client/--map-baseline require instructions, skills, or agents')
     if args.target == 'instructions' and (args.skill or args.check or args.reconcile):
         parser.error('--skill, --check and --reconcile belong to --target skills')
+    if args.target == 'agents' and (args.skill or args.check or args.reconcile or args.map_baseline or args.plugin):
+        parser.error('--skill, --check, --reconcile, --map-baseline, and --plugin do not apply to --target agents')
     if args.map_baseline and args.apply:
         parser.error('--map-baseline and --apply are separate operations')
     if args.plugin and args.target != 'instructions':
@@ -2024,7 +2331,7 @@ def main():
         for name, fn in targets.items():
             fn(config)
     elif args.target == "agents":
-        sync_agents(config, apply=args.apply)
+        sync_agents(config, apply=args.apply, clients=args.client)
     elif args.target == 'skills':
         names = args.skill or config.get('skill_packages', {}).get('packages')
         if not names:

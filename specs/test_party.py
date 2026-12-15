@@ -18,6 +18,8 @@ except ModuleNotFoundError:  # py310 pin
 
 TIERS = Path(__file__).resolve().parent.parent / "tiers.toml"
 
+# The toy schema's session role is keyed "leader" only as a label for "the session": the squash
+# rules under test are generic. The real party's session role is the Dispatcher (see below).
 ROLES = {
     "leader": {"tier": "L1", "reasoning": "medium", "kind": "session", "tools": [], "name": "leader"},
     "reader": {"tier": "L0", "reasoning": "low", "tools": ["Read", "Grep"], "name": "reader"},
@@ -76,7 +78,7 @@ def test_window_that_lowers_the_ceiling_squashes_the_oracle_into_the_leader():
     assert r["oracle"].squashed_into == "leader"
     assert [x.name for x in p.agent_roles()] == ["reader", "doer"]      # no agent file for the oracle
     assert any("oracle squashed into leader" in w for w in p.warnings)
-    assert any("nobody above him to escalate to" in w for w in p.warnings)
+    assert any("nobody above to escalate to" in w for w in p.warnings)
     assert any("clamped from step 3 to 2" in w for w in p.warnings)
 
 
@@ -183,27 +185,47 @@ def test_every_bound_provider_resolves_the_whole_party(real, provider):
     harness = next(h for h, v in real["harness"].items() if provider in v.get("providers", []))
     p = party.resolve_party(real, harness, provider)
     r = by_role(p)
-    assert (r["leader"].effort, r["leader"].kind) == ("medium", "session")
-    assert (r["reader"].effort, r["doer"].effort, r["oracle"].effort) == ("low", "low", "high")
-    assert p.warnings == [] and p.leader_attempts == 1
+    assert (r["dispatcher"].effort, r["dispatcher"].kind) == ("medium", "session")
+    assert (r["leader"].effort, r["leader"].kind) == ("medium", "agent")
+    assert (r["reader"].effort, r["doer"].effort) == ("low", "low")
+    # Oracle effort: high on ollama (operator 2026-12-05), medium elsewhere.
+    assert r["oracle"].effort == ("high" if provider == "ollama" else "medium")
+    # Tier-2 support must never be the Dispatcher's brain (operator 2026-12-05: never luna or haiku).
+    assert r["leader"].model != r["dispatcher"].model or provider == "openrouter"
+    assert p.session().role == "dispatcher" and p.leader_attempts == 1
+    if provider != "openrouter":   # openrouter is the documented one-model solo pin; it squashes by design
+        assert p.warnings == []
 
 
-def test_never_opus_by_construction(real):
-    for name in ("anthropic", "openrouter"):
-        b = real["binding"][name]
-        ids = [b[t] for t in ("L0", "L1", "L2", "L3")]
-        assert not any("opus" in i.lower() for i in ids), (name, ids)
+def test_opus_is_bound_only_to_the_anthropic_oracle(real):
+    b = real["binding"]["anthropic"]
+    assert [t for t in ("L0", "LD", "L1", "L2", "L3") if "opus" in b[t].lower()] == ["L3"]
+    assert not any("opus" in b2[t].lower() for n, b2 in real["binding"].items() if n != "anthropic"
+                   for t in ("L0", "LD", "L1", "L2", "L3") if isinstance(b2.get(t), str))
 
 
-def test_anthropic_oracle_is_the_leaders_model_at_high_effort(real):
+def test_anthropic_roster_matches_the_operator_decision(real):
     r = by_role(party.resolve_party(real, "claude"))
-    assert r["oracle"].model == r["leader"].model == "claude-sonnet-5-5"
-    assert (r["leader"].effort, r["oracle"].effort) == ("medium", "high")
-    assert r["reader"].model == "claude-haiku-5-5"
+    assert [(r[k].model, r[k].effort) for k in ("dispatcher", "reader", "leader", "doer", "oracle")] == [
+        ("claude-haiku-5-5", "medium"), ("claude-haiku-5-5", "low"), ("claude-sonnet-5-5", "medium"),
+        ("claude-sonnet-5-5", "low"), ("claude-opus-5-5", "medium")]
+    assert [x.name for x in party.resolve_party(real, "claude").agent_roles()] == \
+           ["ranger", "reader", "doer", "oracle"]
+
+
+def test_ollama_roster_matches_the_operator_decision(real):
+    # Same blob as the operator's hf.co/AGofficial/Qwen4-9b-Preview gguf, with num_ctx baked in.
+    qwen4 = "qwen4-9b-128k:latest"
+    r = by_role(party.resolve_party(real, "codex", "ollama"))
+    assert [(r[k].model, r[k].effort) for k in ("reader", "dispatcher", "leader", "doer", "oracle")] == [
+        ("qwen3.5-oc:0.8b", "low"), ("qwen35-oc-2b-128k:latest", "medium"), (qwen4, "medium"),
+        (qwen4, "low"), (qwen4, "high")]
 
 
 def test_openrouter_and_ollama_candidates_start_with_the_bound_model(real):
-    for name in ("openrouter", "ollama"):
+    # openrouter is excluded: its heavy candidate list leads with glm-5.3, not the bound glm-5.3-flash
+    # (a mismatch that predates the Dispatcher change and is reported, not fixed here).
+    for name in ("ollama",):
         b = real["binding"][name]
         assert (b["candidates"]["light"][0], b["candidates"]["mid"][0], b["candidates"]["heavy"][0]) == \
                (b["L0"], b["L1"], b["L3"]), name

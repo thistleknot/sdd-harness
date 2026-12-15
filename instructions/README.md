@@ -1,5 +1,11 @@
 # Instruction rule registry
 
+**Current source · 2026-12-11:** `~/.harness/AGENTS.md` is the authored
+shared prompt for Claude, Codex, OpenCode, and Pi. The instruction adapter
+renders it to each client's native target. Other clients and plugin exports
+continue to use scoped `~/.rules` fragments. The earlier fragment-only
+contract remains in the [publication history](../.specs/reqs/instruction-publication-contract.md).
+
 `C:\Users\user\.rules\*.md` is the canonical authored source. The SQLite registry holds revisioned publication views for `shared`, `claude`, and `codex`; it is not an independent source of rule text. A rule enters a view only after its frontmatter has an explicitly reviewed `harnesses: [...]` audience and stable `order: NN`; `source` and `source_file` are provenance only. Missing audience is unmapped, not universal, and client-only wording stays scoped to its declared client. The legacy `shared` view remains consumed by both OpenCode and VS Code; canonical export uses separate per-client views.
 
 The independently targetable `adapter.py --target instructions` command reads top-level `~/.rules/*.md` fragments. It selects content only when each fragment declares a known `harnesses: [...]` list and integer `order`; `source` and `source_file` remain provenance. Missing scope/order is reported as unmapped, superseded fragments are excluded, unknown audiences fail visibly, and known unsupported Gemini/Hermes destinations are reported and skipped. A mapped client whose audience becomes empty has its generated region removed after the usual baseline checks and backup; an unmapped destination stays untouched. The reviewed source set now has 39 eligible fragments and 16 excluded fragments (15 unmapped and one superseded). Preview is still required before baseline mapping or publication. Do not edit registry nodes as canonical rule changes or publish a stale view as if it reflected `~/.rules`.

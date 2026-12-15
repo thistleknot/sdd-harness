@@ -63,6 +63,10 @@
   "opencode_caveman": {
     "enabled": true
   },
+  "opencode_experimental": {
+    "full_codemode": true,
+    "codemode_repl": true
+  },
   "opencode_agent_tools": {
     "orchestrator": {
       "rea*": false
@@ -76,6 +80,15 @@
       "task": "deny",
       "retrieve-skills_retrieve_skills": "allow",
       "retrieve-skills_read_skill": "allow"
+    }
+  },
+  "agy_settings": {
+    "permissions": {
+      "allow": [
+        "mcp(agentic-kanban/list_stories)",
+        "mcp(todo/list_todos)",
+        "mcp(specs/list_tasks)"
+      ]
     }
   },
   "opencode_context_proxy": {
@@ -181,5 +194,51 @@
     "max_content_chars": 6000,
     "master": "C:\\Users\\user\\.skills",
     "policy": "docs/playbooks/memory-and-harness-integration.md"
+  },
+  "rl_harness_proxy": {
+    "enabled": true,
+    "repo": "https://github.com/thistleknot/rl_harness_adapter.git",
+    "root": "C:\\Users\\user\\Documents\\dev\\rl_harness_proxy",
+    "proxy_base_url": "http://127.0.0.1:4010",
+    "providers": {
+      "rl-proxy": {
+        "name": "RL Harness Proxy",
+        "apiKey": "rl-proxy-local",
+        "models": {
+          "qwopus35-4b-v3-mtp": {
+            "name": "Qwopus3.5 4B v3 MTP",
+            "reasoning": true,
+            "contextWindow": 32768,
+            "maxTokens": 4096
+          },
+          "kestrel-4b-coder": {
+            "name": "Kestrel 4B Coder",
+            "reasoning": true,
+            "contextWindow": 32768,
+            "maxTokens": 4096
+          }
+        }
+      },
+      "betelgeuse": {
+        "name": "Betelgeuse local",
+        "baseURL": "http://127.0.0.1:8080/v1",
+        "apiKey": "local",
+        "timeout": 600000,
+        "models": {
+          "particle-qwen4:64k": {
+            "name": "Qwen4-35B-A3B GSQ-RCO IQ2_S",
+            "reasoning": true,
+            "contextWindow": 131072,
+            "maxTokens": 4096
+          },
+          "run-qwen4-35b-a3b-q2-betelgeuse": {
+            "name": "Qwen4-35B-A3B Q2 Betelgeuse",
+            "reasoning": true,
+            "contextWindow": 131072,
+            "maxTokens": 4096
+          }
+        }
+      }
+    }
   }
 }

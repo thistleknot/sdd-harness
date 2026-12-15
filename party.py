@@ -8,8 +8,10 @@ Task: plan layer 1.
 The dial is the ordered list of (tier, effort) steps a provider declares in tiers.toml,
 weakest first. Each role pins to one step; a window [lo, hi] clamps every role into a
 sub-range of the dial; after clamping, roles that land on the same (model, effort) share
-one context. A group containing the Leader (the session) runs inline: its other members
-get no agent file, because the Leader is already that brain.
+one context. A group containing the Dispatcher (the session) runs inline: its other members
+get no agent file, because the Dispatcher is already that brain. Ranger (tier-2
+strategist) is an agent and must not land on the Dispatcher's brain; a window that
+squashes it there is reported as a warning.
 """
 from __future__ import annotations
 
@@ -43,7 +45,7 @@ class RoleSetting:
     tools: tuple
     step: int                 # index into Party.steps after clamping
     target: int               # index the role pinned to before the window
-    squashed_into: str | None  # role key of the Leader when this role runs inline
+    squashed_into: str | None  # role key of the session role when this role runs inline
 
 
 @dataclass
@@ -58,10 +60,11 @@ class Party:
     leader_attempts: int = 1
 
     def agent_roles(self) -> list:
-        """Roles that get an agent file: agents not squashed into the Leader."""
+        """Roles that get an agent file: agents not squashed into the session role."""
         return [r for r in self.roles if r.kind == "agent" and r.squashed_into is None]
 
-    def leader(self) -> RoleSetting | None:
+    def session(self) -> RoleSetting | None:
+        """The role that is the session itself (the Dispatcher); it gets no agent file."""
         return next((r for r in self.roles if r.kind == "session"), None)
 
 
@@ -91,7 +94,9 @@ def _tier_model(binding: dict, tier: str, what: str) -> str:
 
 
 def _target_step(steps: list, binding: dict, role_key: str, role: dict) -> int:
-    tier, effort = role["tier"], role["reasoning"]
+    # A provider may pin one role to a different effort than the role's default (e.g. the local
+    # oracle at high): [binding.<p>.role_effort] = { oracle = "high" }.
+    tier, effort = role["tier"], binding.get("role_effort", {}).get(role_key, role["reasoning"])
     exact = [i for i, s in enumerate(steps) if s.tier == tier and s.effort == effort]
     if exact:
         return exact[0]
@@ -155,7 +160,7 @@ def resolve_party(schema: dict, harness: str, provider: str | None = None, windo
     grouped: dict = {}
     for r in roles:
         grouped.setdefault((r.model, r.effort), []).append(r)
-    leader = next((r for r in roles if r.kind == "session"), None)
+    session = next((r for r in roles if r.kind == "session"), None)
     warnings: list[str] = []
     for r in roles:
         if r.step != r.target:
@@ -164,15 +169,19 @@ def resolve_party(schema: dict, harness: str, provider: str | None = None, windo
         if len(members) < 2:
             continue
         names = [m.role for m in members]
-        if leader is not None and leader in members:
+        if session is not None and session in members:
             for m in members:
-                if m is not leader:
-                    roles[roles.index(m)] = _squash(m, leader.role)
-            others = [n for n in names if n != leader.role]
-            warnings.append(f"{', '.join(others)} squashed into {leader.role} (same model and effort): "
+                if m is not session:
+                    roles[roles.index(m)] = _squash(m, session.role)
+            others = [n for n in names if n != session.role]
+            warnings.append(f"{', '.join(others)} squashed into {session.role} (same model and effort): "
                             "no hand-off and no agent file")
+            if "leader" in others:
+                warnings.append(f"leader squashed into {session.role}: tier-2 support would be the "
+                                f"{session.role}'s own brain, so nothing stronger takes a failed task")
             if "oracle" in others:
-                warnings.append("oracle squashed into the leader: nobody above him to escalate to, he keeps the problem")
+                warnings.append(f"oracle squashed into the {session.role}: nobody above to escalate to, "
+                                "it keeps the problem")
         else:
             warnings.append(f"{' + '.join(names)} share one context (same model and effort)")
             caps = {_capability(m.tools) for m in members}
@@ -196,6 +205,6 @@ def report(party: Party) -> str:
         lines.append(f"  step {i}: {s.model} / {s.effort}  [{s.tier}]")
     for r in party.roles:
         tail = f"  -> squashed into {r.squashed_into}" if r.squashed_into else ""
-        lines.append(f"  {r.role:8} {r.model} / {r.effort}  (step {r.step}){tail}")
+        lines.append(f"  {r.name:8} {r.model} / {r.effort}  (step {r.step}){tail}")
     lines += [f"  note: {w}" for w in party.warnings]
     return "\n".join(lines)

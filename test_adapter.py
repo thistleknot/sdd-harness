@@ -5,7 +5,7 @@
 | ROUTE | Check Codex proxy projection preserves provider roles, protocol, and auth mode | [mandatory] | R7, R10 |
 | PLUGIN | Check OpenCode projects and registers its canonical SDD plugin and direct Oracle handoff | [mandatory] | R11-R13 |
 | FILTER | Check per-agent tool patterns, MCP permissions, and role settings survive OpenCode projection | [mandatory] | R8, R14 |
-| VERIFY | Check native formats, registry-backed prompt text, Hermes writer payload, and preserved files | [mandatory] | R2, R3, R5, R6 |
+| VERIFY | Check native formats, registry-backed prompt text, Hermes writer payload, and preserved files | [mandatory] | R2, R3, R5-R6, R15 |
 
 R1: When a sync test runs, its fixtures MUST isolate writes from live config.
 R2: When VS Code instructions are generated, they MUST contain the complete
@@ -23,6 +23,7 @@ R11: When OpenCode sync applies, the system shall project the canonical SDD plug
 R12: When an Oracle task is prepared, the generated plugin shall preserve the original task and evidence without a pre-dispatch model request.
 R13: When OpenCode sync applies, the system shall register the projected SDD plugin once and preserve unrelated registered plugins.
 R14: When OpenCode sync applies, the Oracle role shall receive only the configured skill-retrieval MCP permissions, with other role permissions unchanged and repeat sync idempotent.
+R15: When the agents target names a client, tests MUST verify that only that harness is rendered and that the default still selects all harnesses.
 
 CLOSED: Pinning the literal '# Operating Core' title was rejected because the
 operator's updated canonical prompt uses '# Operating Contract'.
@@ -185,6 +186,22 @@ def test_sync_opencode_skips_an_unparseable_config_without_touching_it(config, t
     with patch("adapter.Path.home", return_value=tmp_path):
         sync_opencode(config)
     assert oc_json.read_bytes() == b"{ not json" and "failed to parse config" in capsys.readouterr().out
+
+
+def test_sync_opencode_projects_experimental_codemode_repl(config, tmp_path):
+    oc_dir = tmp_path / ".config" / "opencode"
+    oc_dir.mkdir(parents=True)
+    oc_json = oc_dir / "opencode.json"
+    oc_json.write_text(json.dumps({"experimental": {"other_flag": False}}), encoding="utf-8")
+    cfg = {**config, "opencode_experimental": {"full_codemode": True, "codemode_repl": True}}
+    with patch("adapter.Path.home", return_value=tmp_path):
+        sync_opencode(cfg)
+    data = json.loads(oc_json.read_text(encoding="utf-8"))
+    assert data["experimental"] == {
+        "other_flag": False,
+        "full_codemode": True,
+        "codemode_repl": True,
+    }
 
 
 @pytest.mark.parametrize(
@@ -575,7 +592,7 @@ def test_harness_instruction_text_uses_registry_when_available(tmp_path, monkeyp
 def test_all_targets_registered():
     """TARGETS holds every harness and --target can select each one."""
     import adapter
-    assert set(adapter.TARGETS) == {"claude", "opencode", "kiro", "pi", "hermes", "codex", "copilot", "vscode"}
+    assert set(adapter.TARGETS) == {"agy", "claude", "opencode", "kiro", "pi", "hermes", "codex", "copilot", "vscode"}
 
 
 def test_agents_target_is_opt_in_so_target_all_never_edits_agent_settings():
@@ -590,7 +607,9 @@ def test_sync_agents_plans_by_default_and_applies_only_when_asked(monkeypatch):
     monkeypatch.setattr(render_agents, "main", lambda argv: seen.append(argv) or 0)
     adapter.sync_agents({})
     adapter.sync_agents({}, apply=True)
-    assert seen == [["--harness", "all", "--plan"], ["--harness", "all", "--apply"]]
+    adapter.sync_agents({}, clients=["agy"], apply=True)
+    assert seen == [["--harness", "all", "--plan"], ["--harness", "all", "--apply"],
+                    ["--harness", "agy", "--apply"]]
 
 
 def _plugin_rule_source(root: Path, audience: str = "opencode") -> Path:
@@ -901,8 +920,8 @@ def test_sync_hermes_uses_native_writer_for_registry_entries(config, tmp_path, m
         calls.append((args, kwargs))
         if args[-1] == "--party":
             return subprocess.CompletedProcess(args, 0,
-                '{"default_model": "party-leader", "delegation_model": "party-fighter", '
-                '"aliases": ["leader", "fighter", "scout", "oracle"], '
+                '{"default_model": "party-dispatcher", "delegation_model": "party-fighter", '
+                '"aliases": ["dispatcher", "leader", "fighter", "scout", "oracle"], '
                 '"changed": true, "snapshot": "fixture-party"}', "")
         return subprocess.CompletedProcess(args, 0,
             '{"configured": ["retrieve-skills", "todo"], "changed": ["todo"], "snapshot": "fixture"}', "")
@@ -924,12 +943,12 @@ def test_sync_hermes_uses_native_writer_for_registry_entries(config, tmp_path, m
     assert json.loads(party_kwargs["input"]) == {
         "provider": "litellm",
         "base_url": "http://127.0.0.1:4000/v1",
-        "models": {"leader": "party-leader", "fighter": "party-fighter",
+        "models": {"dispatcher": "party-scout", "leader": "party-leader", "fighter": "party-fighter",
                    "scout": "party-scout", "oracle": "party-oracle"},
     }
     output = capsys.readouterr().out
     assert "configured 2 servers; changed 1; snapshot verified" in output
-    assert "default=party-leader; delegated=party-fighter; aliases=4; changed=True; snapshot verified" in output
+    assert "default=party-dispatcher; delegated=party-fighter; aliases=5; changed=True; snapshot verified" in output
 
 
 def test_hermes_command_resolves_windows_source_virtualenv(tmp_path, monkeypatch):

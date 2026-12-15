@@ -303,10 +303,11 @@ Then reindex: `curl -X POST http://127.0.0.1:8765/reindex`
 Holding agent settings across harness platforms is what this directory is for. One design,
 rendered into each harness's native format:
 
-- **Roles** (`tiers.toml`): the **Leader** (the session; plans, writes the contract, fixes
-  low-level spec bugs), a team of **Fighters** (`doer`; fill the bodies), the **Scout**
-  (`reader`) and the **Oracle** (`oracle`; the get-out-of-jail card, called only when the
-  Leader cannot resolve a problem). Flow and rules: `claude/rules/orchestration.md`.
+- **Roles** (`tiers.toml`): the **Dispatcher** is the session and routes work; **Ranger**
+  decomposes objectives, implements coordinated multi-file changes, and owns acceptance;
+  **Fighter** (`doer`) implements one-file assignments, **Scout** (`reader`) gathers
+  evidence, and **Oracle** plans, diagnoses, and replans. The task ladder lives in
+  `claude/rules/orchestration.md`.
 - **Providers are the wrapper layer.** Models are keyed by provider (`anthropic`, `openai`,
   `openrouter`, `ollama`, `google`), each with its own dial of `(tier, effort)` steps. A harness
   renders every provider template it can speak as a separate template. Never Opus.
@@ -333,7 +334,7 @@ a live probe passed; the rows in `manifest.toml` carry the evidence):
 | claude | anthropic | `reader` and `oracle` dispatched, `doer` run as a Fighter via `--agent`; this long-lived session's registry did not re-add `doer` until restart |
 | opencode | openrouter | 2026-11-08 solo pin: one model (glm-5.3-flash) three roles (low/medium/high), adapter-exported only, 4 lanes render IDENTICAL; omo-slim uninstalled, live config never hand-edited |
 | codex | openai, ollama | profiles load; the localhost:4000 proxy serves neither template's models |
-| pi | ollama (openrouter needs a provider entry) | starts clean; subagent dispatch not exercised |
+| pi | OpenAI, Ollama, OpenRouter | OpenAI defaults, Fighter, and Ranger export through `render_agents.py`; Pi's OpenAI sign-in or API key is needed for a live dispatch |
 | kiro, gemini, hermes | instruction document only | unverified (gemini CLI is not installed) |
 
 The measurement behind `[escalation] leader_attempts` lives in `party_ledger.py`.

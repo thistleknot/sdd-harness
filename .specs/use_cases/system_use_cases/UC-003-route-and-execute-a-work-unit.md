@@ -1,0 +1,82 @@
+<!-- Spec: no governing requirement ID found. Basis: operator instructions 2026-12-14 (this session), see Linked Requirements. Task: none; promote to FR-xxx before this is depended on. -->
+# Use Case: Route and Execute a Work Unit
+
+## Overview
+
+**Use Case ID:** UC-003  
+**Use Case Name:** Route and Execute a Work Unit  
+**Primary Actor:** Operator, through the Dispatcher  
+**Goal:** A request becomes work units, and each unit reaches the cheapest role that can complete it, with one governing check per unit.  
+**Trigger:** The operator submits a request to a harness that exports `~/.harness/AGENTS.md`.  
+**Nature:** Hypothesized (HyDE-style) use case. It was written from the intended utility objective, cheapest capable role per work unit with a deterministic assignment, before any routing existed to match it. Routing decisions are judged against it, and a mismatch means either the routing or this use case is revised and the change dated.  
+**Status:** Draft (no review or implementation evidence yet)
+
+**Linked Requirements:** [open] no FR id exists. Source statements, operator 2026-12-14: work is divided into work units and assigned by whether it is multi-file or single-file; file association is deterministic; Ranger gets the first crack at implementation; the Dispatcher never escalates to Oracle; a planning request enters at Oracle by name; Scout (lowest tier) does lookout, transcription and easy fill-in judged by the Dispatcher.
+
+## Preconditions
+
+- The harness has bindings for Dispatcher, Scout, Fighter, Ranger and Oracle; Scout and Dispatcher are one tier split by effort (Scout low, Dispatcher medium) when using generalist lab models, or split by specialization when fine-tuned reasoning/coding models are available (Dispatcher and Oracle on a reasoning model, Fighter on a coding model, Ranger on a generalist higher-thinking tier).
+- A file ontology (`.specs/model/file_ontology.md`) or a code graph exists. If neither exists, BR-002 applies.
+
+## Main Success Scenario
+
+1. When the operator submits a request, if it is a question, the Dispatcher answers it; if it asks for evidence, the Dispatcher sends it to Scout.
+2. When the request is a planning request (operator names Oracle, `architect`/`plan` keyword, or plan mode), the Dispatcher enters at Oracle by name, and Oracle writes the ledger of work units. Otherwise, when the request is not yet a work unit, the Dispatcher sends it to Ranger.
+3. When Ranger receives an unscoped request or an Oracle ledger, Ranger divides it into work units from the system use case and the file ontology; each unit carries `_Files:`, `_Symbols:` with change kind, `_Verify:` and a layer. Ranger decides per unit whether Oracle plans it.
+4. When a work unit is complete, Scout returns the unit's files and the callers and readers of each changed symbol as pointers.
+5. When Scout's lists arrive, the Dispatcher computes the effective file set and applies the assignment rule: one effective file with no schema, persistence, auth or generated tag goes to Fighter; anything else goes to Ranger.
+6. When a unit has one effective file, a supplied skeleton, and a passing ledger row of the same model, shape and size, the Dispatcher classifies it easy and may hand it to Scout; otherwise a stronger role takes it.
+7. When the executor finishes, the unit's `_Verify:` command runs, and for Scout output an LLM judge scores it against the ledger's threshold examples.
+8. When verify passes, the unit is marked `[DONE]` with a `_Lessons:` line, and the next layer opens only after every unit in the layer is `[DONE]`.
+
+## Alternative Flows
+
+### A1: Verify fails (step 7)
+
+**Trigger:** `_Verify:` fails or the judge score is below threshold.  
+**Flow:** The unit climbs its ladder (Fighter, Fighter, Ranger, Oracle, Fighter, Oracle replan; or Ranger, Ranger, Ranger, Oracle, Ranger, Oracle replan), each rung recording `_Blocked:` evidence. After three escalated iterations without progress the work stops for human review.
+
+### A2: Unit lacks `_Symbols:` or `_Verify:`, or no ontology and no code graph (step 5)
+
+**Trigger:** the assignment rule cannot read its inputs.  
+**Flow:** The Dispatcher routes the unit to Ranger (fail closed). Use case continues at step 3.
+
+### A3: A Fighter finds a second file or a shared interface (step 7)
+
+**Trigger:** the Fighter reports `ESCALATE` with evidence.  
+**Flow:** The unit is reclassified and reassigned to Ranger before any edit. Use case continues at step 5.
+
+### A4: A change in meaning with no signature change (step 3)
+
+**Trigger:** Ranger sees a change the ontology cannot detect.  
+**Flow:** Ranger marks the symbol `semantic`; the rule then includes its callers. Use case continues at step 4.
+
+## Postconditions
+
+### Success Postconditions
+
+- Every unit is `[DONE]` with its verify output and `_Lessons:` line; no unit was assigned by judgment where a lookup applied.
+
+### Failure Postconditions
+
+- Failed units are `[BLOCKED]` with `_Blocked:` evidence from each role; completed units are preserved; no layer opened past a `[BLOCKED]` unit.
+
+## Tagged Business Rules
+
+- **BR-001** (steps 1, 2, 5): the Dispatcher never escalates to Oracle; a planning request enters at Oracle by name. Source: operator 2026-12-14.
+- **BR-002** (step 5, A2): assignment fails closed to Ranger. Source: Oracle consult `oracle-work-unit-routing.md`, 2026-12-14.
+- **BR-003** (step 6): Scout writes only transcription and one-file easy fill-in under the ledger gate; with no ledger row the task is not easy. Source: operator 2026-12-14.
+- **BR-004** (step 2): Scry is a retired name for the Dispatcher. Source: operator and Oracle consult, 2026-12-14.
+- **BR-005** (Preconditions, steps 1-5): role specialization separates strategic reasoning from tactical coding. Orchestrator (Dispatcher) and Oracle are reasoning/strategy roles (broad, TRIZ-level, speaking in intents and function headers, offering guidance to get unstuck). Fighter is a tactical coding role (task-specific coding think tokens). In an OSS harness, Ranger is a generalist model at a higher thinking tier (escalated to before Oracle), and Oracle is a specialized reasoning model with optionally some coding; if Oracle cannot code, it only points out where to look (`Consult`) and Ranger or Fighter implements the fix. Bindings in `tiers.toml` stay decoupled from role contracts so the harness can switch agilely between generalist lab models and specialized fine-tuned pairs (e.g., `qwopus3.5-reasoning-128k:4b` for reasoning/orchestration/Oracle and `kestrel-coder-128k:4b` for coding/Fighter). Source: operator 2026-12-14.
+
+## Implementation Trace
+
+Where no code exists, the "file" is a governing instruction document; its section is the symbol. The ontology for this project has not been derived, so these references are planned, not reviewed.
+
+| Flow step | Inputs | Processes | Outputs |
+|---|---|---|---|
+| Main 1-2 | `~/.harness/AGENTS.md :: Agent routing and verification > Intake, planning, and handoff` | the Dispatcher role | routed request |
+| Main 3 | `~/.skills/file-ontology/SKILL.md` ; `.specs/model/file_ontology.md` | Ranger decomposition | work units in `playbook.md` |
+| Main 5 | `~/.harness/AGENTS.md :: Assignment is deterministic` | Dispatcher assignment rule | Fighter or Ranger |
+| Main 6-7 | `~/.rules/155-scout-capability-ledger.md` | Dispatcher easy lookup; LLM judge | accepted or redone output |
+| A1 | `~/.harness/AGENTS.md :: Escalation ladder` ; `~/.harness/claude/rules/orchestration.md` | task ladder | `_Blocked:` evidence |

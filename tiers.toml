@@ -42,6 +42,13 @@ purpose     = "Off-ladder reading and summarizing: digests with file:line pointe
 escalates_to = ""          # not on the escalation ladder; a digest is never a verdict
 note        = "Cheapest tier. Its output is a pointer map; gates re-read raw lines before any verdict."
 
+[tier.LD]
+label       = "dispatcher"
+demand      = "low"
+purpose     = "The default session: routes, dispatches Fighters, runs verify, escalates on deterministic triggers. Weaker than every tier-2 brain, at medium effort."
+escalates_to = "L1"
+note        = "Off the capability ladder like L0 but distinct from it, so a provider can bind the Scout and the Dispatcher to different models. Tier-2 support (L1) must never be this brain."
+
 [tier.L1]
 label       = "worker"
 demand      = "low"        # matches the [low] gate annotation in orchestration.md
@@ -69,16 +76,29 @@ note        = "Terminal escalation tier; the Oracle may consult or implement an 
 # `reasoning` is the effort FLOOR the role starts at, and `ceiling` is how far the
 # Leader may slide the dial at dispatch (the accordion: start contracted, widen on a
 # trigger, contract after). `kind = "session"` marks a role that is not an agent file:
-# the Leader is the session itself, but still has per-harness settings.
+# the Dispatcher is the session itself, but still has per-harness settings.
 
+# Dispatcher = the radio operator: the default session, the weakest brain (tier LD). Routes work,
+# dispatches Fighters, runs verify, counts failures, and escalates on deterministic
+# triggers (rules/orchestration.md). It never plans routes and never takes tier-2 duty.
+[role.dispatcher]
+tier      = "LD"
+reasoning = "medium"
+ceiling   = "medium"
+kind      = "session"
+gate      = "none"
+tools     = []
+name      = "dispatcher"
+
+# Ranger is the strategist and multi-file editor. The legacy role key keeps tier lookups
+# compatible. The Dispatcher remains the session and does not provide tier-2 support.
 [role.leader]
 tier      = "L1"
-reasoning = "low"
-ceiling   = "low"
-kind      = "session"
-gate      = "none"          # Leader owns the plan and acceptance; may fix directly or route to another role when useful
-tools     = []
-name      = "leader"
+reasoning = "medium"
+ceiling   = "medium"
+gate      = "none"          # Leader decomposes the objective, owns acceptance, implements multi-file work and tier-2 fixes
+tools     = ["Read", "Edit", "Write", "Bash", "Grep", "Glob"]
+name      = "ranger"
 
 [role.reader]
 tier      = "L0"
@@ -115,39 +135,42 @@ name      = "oracle"
 
 [binding.anthropic]
 L0       = "claude-haiku-5-5"
+LD       = "claude-haiku-5-5"
 L1       = "claude-sonnet-5-5"
 L2       = "claude-sonnet-5-5"
-L3       = "claude-sonnet-5-5"
+L3       = "claude-opus-5-5"
 resolved = "2026-08-24"
 effort_key = "effort"
 effort_map = { low = "low", medium = "medium", high = "high" }
-dial     = [["L0", "low"], ["L0", "medium"], ["L1", "medium"], ["L3", "high"]]
-note     = "OPERATOR 2026-10-17: reader Haiku 5.5 low; doer (coder) Haiku 5.5 medium; Leader Sonnet 5.5 medium; Oracle Sonnet 5.5 high (L3 == Sonnet 5.5, no Opus). Supersedes the 2026-10-13 Opus oracle note below. Leader owns contracts (function headers); doer implements; Sonnet medium corrects. | L1 == L2 (Sonnet 5.5). L3 is Opus 5.5 at high effort by operator decision (2026-10-13), bound only to the Oracle: planning mode and problems the Leader cannot resolve. Supersedes the 2026-10-08 'never raise to Opus' rule for this role; Leader and Fighters stay on Sonnet/Haiku. UNVERIFIED until the Oracle is dispatched live on claude-opus-5-5. | OPERATOR 2026-11-07: role.doer moved to tier L1 (fighters now sit on the mid model); on this binding the doer resolves to Sonnet 5.5 medium, superseding the 2026-10-17 Haiku/medium cell until the claude party is re-pinned."
+dial     = [["L0", "low"], ["LD", "medium"], ["L1", "low"], ["L1", "medium"], ["L3", "medium"]]
+note     = "OPERATOR 2026-12-01 CURRENT: Scout (reader) Haiku 5.5 low; Fighter (doer) Sonnet 5.5 low; Leader Sonnet 5.5 medium; Oracle (L3) Opus 5.5 medium. Opus-low vs Sonnet-high is a comparison made by overriding effort at Agent dispatch, not a dial rung. A jev router is parked until its probe clears the 20-request labeled gate (scorer.jev). UNVERIFIED until the Oracle is dispatched live on claude-opus-5-5; `resolved` moves only after that probe. Supersedes the 2026-10-17 no-Opus cell and the 2026-11-07 doer note. | SUPERSEDED 2026-12-01 (kept for lineage): OPERATOR 2026-10-17: reader Haiku 5.5 low; doer (coder) Haiku 5.5 medium; Leader Sonnet 5.5 medium; Oracle Sonnet 5.5 high (L3 == Sonnet 5.5, no Opus). Supersedes the 2026-10-13 Opus oracle note below. Leader owns contracts (function headers); doer implements; Sonnet medium corrects. | L1 == L2 (Sonnet 5.5). L3 is Opus 5.5 at high effort by operator decision (2026-10-13), bound only to the Oracle: planning mode and problems the Leader cannot resolve. Supersedes the 2026-10-08 'never raise to Opus' rule for this role; Leader and Fighters stay on Sonnet/Haiku. UNVERIFIED until the Oracle is dispatched live on claude-opus-5-5. | OPERATOR 2026-11-07: role.doer moved to tier L1 (fighters now sit on the mid model); on this binding the doer resolves to Sonnet 5.5 medium, superseding the 2026-10-17 Haiku/medium cell until the claude party is re-pinned."
 
 [binding.openai]
-L0       = "gpt-5.4-mini"
-L1       = "gpt-5.4"
-L2       = "gpt-5.4"
+L0       = "gpt-6-luna"
+LD       = "gpt-6-luna"
+L1       = "gpt-6.1-terra"
+L2       = "gpt-6.1-terra"
 L3       = "gpt-6.2-sol"
-L3_alt   = "gpt-6.5-tierra"             # comparable to L3; either may fill the heavy tier
+L3_alt  = "gpt-6.5-tierra"             # comparable to L3; either may fill the heavy tier
 resolved = "2026-10-08"
 effort_key = "model_reasoning_effort"
 effort_map = { low = "low", medium = "medium", high = "high" }
-dial     = [["L0", "low"], ["L1", "low"], ["L1", "medium"], ["L1", "high"], ["L3", "medium"], ["L3", "high"]]
-note     = "UNVERIFIED: ids supplied by operator. Probe 2026-10-08: the localhost:4000 proxy the live Codex config points at does NOT list gpt-5.4 (or any of these ids), so a `codex exec` probe must pass before any id here counts as verified. Operator preference: gpt-5.4 at low and medium effort for coding and orchestration; gpt-6.2-sol is the OpenAI Oracle at L3 high effort. L3_alt remains gpt-6.5-tierra as an available alternative, not the active Oracle binding."
+dial     = [["L0", "low"], ["LD", "medium"], ["L1", "medium"], ["L2", "low"], ["L2", "medium"], ["L2", "high"], ["L3", "medium"], ["L3", "high"]]
+note     = "OPERATOR 2026-12-05: Dispatcher (default session)=gpt-6-luna medium; Ranger (strategist and multi-file editor)=gpt-6.1-terra medium; Fighter=gpt-6.1-terra low; Scout=gpt-6-luna low; Oracle=gpt-6.2-sol medium."
 
 # OpenRouter: one endpoint, many vendors. A role is pinned to a tier and an effort, never
 # to a model: the harness takes the first AVAILABLE model in the tier's candidate list
 # (GET https://openrouter.ai/api/v1/models, no key). Candidate order is operator-editable.
 [binding.openrouter]
 L0       = "z-ai/glm-5.3-flash"
+LD       = "z-ai/glm-5.3-flash"
 L1       = "z-ai/glm-5.3-flash"
 L2       = "z-ai/glm-5.3-flash"
 L3       = "z-ai/glm-5.3-flash"
 resolved = "2026-11-08"
 effort_key = "reasoning.effort"             # nested field in the request body; see note
 effort_map = { low = "low", medium = "medium", high = "high" }
-dial     = [["L0", "low"], ["L1", "low"], ["L1", "medium"], ["L1", "high"], ["L3", "high"]]
+dial     = [["L0", "low"], ["LD", "medium"], ["L1", "low"], ["L1", "medium"], ["L1", "high"], ["L3", "high"]]
 note     = "OPERATOR 2026-11-08 SOLO pin: one model, three roles - scout+fighter glm/low (two roles, distinct tool allowlists), leader glm/medium ceiling high, oracle glm/high. This is party-2-models.md's documented top shape: a widened Leader reaches the Oracle's rung; they differ in role and gear, not brain. glm max = 28 (AA v5.0.1) is the measured ceiling. deepseek-1017 (29 high / 33 max, 0.006/0.50 per M) demoted to heavy-slot fallback; glm-5.3 full (32, 0.07/1.40) is the upgrade path if escalation ever starves. qwen3.8-flash remains light fallback. Scout-on-DS economics rejected: DS wins only while digest output stays under 6.7% of input (worth ~0.1 cent/call); GLM's 6x-cheaper output wins the failure mode (bloated digest) and a weak scout is repaid in leader re-reads. UNVERIFIED: whether OpenRouter accepts effort max for glm-5.3-flash - if it does, adding max to effort_map puts the Oracle one rung above the Leader ceiling again; probe before pinning. glm med/low unmeasured; the 20-task gate settles the ladder. Supersedes the 2026-11-07 duo pin (oracle deepseek/medium)."
 
 [binding.openrouter.candidates]
@@ -155,34 +178,51 @@ light = ["z-ai/glm-5.3-flash", "deepseek/deepseek-v4.1-flash-1017"]   # scout IN
 mid   = ["z-ai/glm-5.3-flash", "z-ai/glm-5.3"]
 heavy = ["z-ai/glm-5.3", "deepseek/deepseek-v4.1-flash-1017"]   # solo pin: upgrade path if the oracle ever starves at glm/high
 
-# Ollama: local models only. Largest usable is 9B, so there is no distinct heavy model:
-# heavy = the mid model at high effort (the same trick as the anthropic binding).
+# Ollama: local models only. Specialized reasoning vs coding split when available:
+# Orchestrator (LD) and Oracle (L3) use a reasoning model (`qwopus3.5-reasoning-128k:4b`);
+# Fighter (L2) uses a specialized coder (`kestrel-coder-128k:4b`); Ranger (L1) uses a
+# higher-thinking generalist (`gemma4-q3:32k`).
 [binding.ollama]
-L0       = "qwen35-oc-2b-128k:latest"
-L1       = "qwen35-oc-4b-128k:latest"
-L2       = "qwen35-oc-4b-128k:latest"
-L3       = "qwen38-9b-oracle:128k"
-resolved = "2026-11-20"
+L0 = "qwen3.5-oc:0.8b"
+LD = "qwopus3.5-reasoning-128k:4b"
+L1 = "gemma4-q3:32k"
+L2 = "kestrel-coder-128k:4b"
+L3 = "qwopus3.5-reasoning-128k:4b"
+resolved = "2026-12-14"
 effort_key = "reasoning_effort"
 effort_map = { low = "low", medium = "medium", high = "high" }
-dial     = [["L0", "low"], ["L1", "low"], ["L1", "medium"], ["L3", "high"]]
-note     = "OPERATOR 2026-11-20: local role roster is Scout=L0 Qwen3.5 2B low, Leader/Fighter=L1 Qwen3.5 4B medium/low, Oracle=L3 Qwen3.8 9B Opus distill Q6_K high (OpenCode requests xhigh). Oracle uses qwen38-9b-oracle:128k with num_ctx 131072; its OpenCode output cap is 768. Oracle can consult or implement an explicitly scoped fix; Leader owns integration and acceptance. OpenCode's route, permission, and output contracts are in ~/.config/opencode/litellm-routing.spec.md. Output caps do not establish effort execution. Supersedes the 2026-11-19 Qwen3.8 27B Oracle route."
+dial     = [["L0", "low"], ["LD", "medium"], ["L2", "low"], ["L1", "medium"], ["L3", "medium"]]
+role_effort = { oracle = "medium" }
+note = "OPERATOR 2026-12-14: specialized OSS local split — Scout Qwen3.5 0.8B low; Dispatcher (orchestrator) qwopus3.5-reasoning-128k:4b medium (reasoning model); Ranger gemma4-q3:32k medium (higher-tier generalist); Fighter kestrel-coder-128k:4b low (tactical coder); Oracle qwopus3.5-reasoning-128k:4b medium (specialized reasoning model; consults/points where to look if not coding, while Ranger/Fighter edits). Agile to switch back to generalist models across tiers when specialized models are unavailable."
 
 [binding.ollama.candidates]
-light = ["qwen35-oc-2b-128k:latest", "qwen35-oc-4b-128k:latest"]
-mid   = ["qwen35-oc-4b-128k:latest", "qwen35-oc-2b-128k:latest"]
-heavy = ["qwen38-9b-oracle:128k"]
+light = ["qwen3.5-oc:0.8b", "kestrel-coder-128k:4b"]
+mid = ["gemma4-q3:32k", "kestrel-coder-128k:4b"]
+heavy = ["qwopus3.5-reasoning-128k:4b", "qwen38-27b-oracle:32k"]
 
 [binding.google]
 L0       = ""
+LD       = ""
 L1       = ""
 L2       = ""
 L3       = ""
 resolved = ""
 effort_key = "thinkingBudget"
 effort_map = { low = "1024", medium = "8192", high = "24576" }
-dial     = [["L0", "low"], ["L1", "low"], ["L1", "medium"], ["L3", "high"]]
+dial     = [["L0", "low"], ["LD", "medium"], ["L1", "low"], ["L1", "medium"], ["L3", "high"]]
 note     = "UNBOUND: numeric thinking budget, not an enum. gemini CLI is not installed on this machine (probe 2026-10-08), so nothing here can be live-verified."
+
+[binding.agy]
+L0 = "gemini-4-hydrogen-low"
+LD = "gemini-4-hydrogen-medium"
+L1 = "gemini-4-carbon-medium"
+L2 = "gemini-4-carbon-medium"
+L3 = "gemini-4-neon-medium"
+resolved = "2026-11-29"
+effort_key = "effort"
+effort_map = { low = "low", medium = "medium", high = "high" }
+dial = [["L0", "low"], ["LD", "medium"], ["L1", "medium"], ["L2", "medium"], ["L3", "medium"]]
+note = "OPERATOR 2026-12-05: Dispatcher (default session) is gemini-4-hydrogen-low; Leader (tier 2) is gemini-4-carbon-medium, never the small hydrogen model. SUPERSEDED: OPERATOR 2026-11-29: Leader/Orchestrator is gemini-4-hydrogen-medium (gemini-pro-orchestrator-neon rejected as too expensive for orchestration); Doer is gemini-4-carbon-medium; Oracle is gemini-4-neon-medium; Reader is gemini-4-hydrogen-low. Live agy models lists all bound IDs. Custom-agent frontmatter accepts tiers only, so exact models are launch routes; native child model identity is not exact-pinned."
 
 # ---------------------------------------------------------------- harnesses
 #
@@ -197,13 +237,14 @@ note     = "UNBOUND: numeric thinking budget, not an enum. gemini CLI is not ins
 
 [binding.litellm]
 L0 = "party-scout"
+LD = "party-leader"
 L1 = "party-leader"
 L3 = "party-oracle"
-resolved = "2026-11-22"
+resolved = "2026-12-14"
 base_url = "http://127.0.0.1:4000/v1"
 effort_key = "reasoning.effort"
-dial = [["L0", "low"], ["L1", "low"], ["L2", "low"], ["L3", "medium"]]
-note = "Local party: Scout and Fighter use Kestrel 4B Coder at low through separate aliases; Leader and Oracle use the same Qwopus3.5 4B v3 MTP weights, with low effort for Leader and medium for Oracle. The sole Oracle alias is party-oracle."
+dial = [["L0", "low"], ["LD", "medium"], ["L1", "low"], ["L2", "low"], ["L3", "medium"]]
+note = "Local party: Scout and Fighter use Kestrel 4B Coder at low through separate aliases (party-scout, party-fighter); Dispatcher (LD) and Leader/Ranger (L1) use Qwopus3.5 4B v3 MTP (reasoning model); Oracle (party-oracle) uses Qwopus3.5 4B v3 MTP at medium reasoning (or Ollama qwen38-27b-qat-q2_0 when configured). particle-qwen4:64k remains available on :8080. The sole Oracle alias is party-oracle."
 L2 = "party-fighter"
 
 # The stable Oracle alias is part of the L3 role binding and is shared by
@@ -212,6 +253,20 @@ L2 = "party-fighter"
 [binding.litellm.effort_map]
 low = "low"
 medium = "medium"
+
+[binding.rl_proxy]
+provider_id = "rl-proxy"
+L0 = "kestrel-4b-coder"
+LD = "qwopus35-4b-v3-mtp"
+L1 = "qwopus35-4b-v3-mtp"
+L2 = "kestrel-4b-coder"
+L3 = "qwopus35-4b-v3-mtp"
+resolved = "2026-12-14"
+base_url = "http://127.0.0.1:4010/h/opencode/v1"
+effort_key = "reasoning.effort"
+effort_map = { low = "low", medium = "medium" }
+dial = [["L0", "low"], ["LD", "medium"], ["L1", "low"], ["L2", "low"], ["L3", "medium"]]
+note = "RL Harness Adapter local proxy binding (Qwopus3.5-4B-v3-MTP for reasoning/orchestration/Oracle + Kestrel-4B-Coder for tactical coding/Scout)."
 [harness.claude]
 providers  = ["anthropic"]
 model_fmt  = "{id}"
@@ -226,10 +281,10 @@ model_fmt  = "{id}"
 effort_key = "model_reasoning_effort"
 agent_dir  = "~/.skills/codex-agents"   # the operator's convention; native loading is UNVERIFIED
 config     = "~/.codex/config.toml"     # named profiles render to sibling *.config.toml files
-provider_refs = { openai = "copilot-proxy", ollama = "copilot-proxy" }
+provider_refs = { openai = "openai", ollama = "copilot-proxy" }
 
 [harness.opencode]
-providers  = ["litellm", "openrouter"]   # 2026-11-07: ollama dropped - opencode is OpenRouter-only; the solo party (one model, three roles) is the whole roster
+providers  = ["litellm", "openrouter", "ollama"]   # 2026-11-07: ollama dropped - opencode is OpenRouter-only; the solo party (one model, three roles) is the whole roster
 model_fmt  = "{provider}/{id}"
 agent_dir  = "~/.config/opencode/agents"
 config     = "~/.config/opencode/opencode.json"
@@ -246,7 +301,7 @@ config     = "~/.config/opencode/opencode.json"
 verified   = ["litellm", "openrouter"]   # `opencode debug agent` AND `opencode run` PONG, 2026-10-08; 2026-11-07 PONG3 native, no plugin
 
 [harness.pi]
-providers  = ["ollama", "openrouter"]
+providers  = ["ollama", "openrouter", "openai"]
 model_fmt  = "{provider}/{id}"
 effort_key = "thinking"
 agent_dir  = "~/.pi/agent/agents"
@@ -260,6 +315,11 @@ doc        = "~/.kiro/steering/party.md"
 [harness.gemini]
 providers  = []
 doc        = "~/.gemini/GEMINI.md"
+
+[harness.agy]
+providers  = ["agy"]
+agent_dir  = "~/.gemini/config/agents"
+verified   = ["agy"]
 
 [harness.hermes]
 providers  = []
@@ -299,6 +359,13 @@ note     = "Card says it was fine-tuned for nvsh's Tier 2 operation scoring. Pro
 # Known, not yet fixed: cost_ratio is pooled across attempt numbers instead of c_L(k) / c_O(k),
 # and the Leader's own tokens are not in any usage block, so the Leader's per-attempt cost is
 # unmeasured today.
+
+# CURRENT TASK ROUTING (operator, 2026-12-02; full owner table in
+# claude/rules/orchestration.md): multi-file steps 1-3 and 5 stay with Leader;
+# single-file steps 1-2 and 5 use Fighter (low), with Leader at step 3. Both
+# use Oracle consultation at step 4 and Oracle replan at step 6 if the spec is
+# insufficient. This policy is prompt-driven; the renderer only binds role models.
+# The adaptive escalation ledger below is separate from this owner table.
 
 [escalation]
 leader_attempts = 1        # default until ~20 logged bugs (attempts, outcome, tokens, seconds) say otherwise

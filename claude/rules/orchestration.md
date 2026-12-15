@@ -3,27 +3,59 @@ harnesses: [claude, opencode, codex, vscode, pi, kiro, copilot]
 order: 150
 ---
 
-# CURRENT — Four-role orchestration
+# CURRENT — Plan-first routing (operator, 2026-12-05)
 
 Use role labels as task contracts over the current harness's available models and tools. The role name alone does not require a context switch. Keep the task moving in the current capable context unless a different role adds necessary expertise or saves real work.
 
 ## Roles
 
-| Role | Responsibility | Tool boundary |
-|---|---|---|
-| Leader / orchestrator | Owns the objective, plan, task contracts, integration, and completion; may implement a bounded fix directly. | Uses the current session's tools and policy. |
-| Fighter / doer | Implements an assigned file set to the Leader's contract and runs its named checks. | Read/write tools for the assigned work. |
-| Scout / reader | Reads broadly, then returns concise findings with source pointers. | Read-only; no edits or commands. |
-| Oracle | Handles high-uncertainty diagnosis or an explicitly assigned implementation when its expertise justifies the escalation. | Consult mode is read-only. Fix mode may edit only assigned files and run named checks. |
+| Role | Claude model and effort | Responsibility | Tool boundary |
+|---|---|---|---|
+| Dispatcher | Haiku 5.5 medium (ollama: Qwen3.5 2B medium; openai: luna) | The default session, the radio operator. Routes tasks, dispatches Fighters, runs verify, counts failures, and escalates on the triggers below. Also picks tools or skills; "Scry" is a retired name for this role. Never plans routes and is never tier-2 support. | The current session's tools and policy. |
+| Scout / reader / transcriber | Haiku 5.5 low (openai: luna low; ollama: Qwen3.5 0.8B) | Reads broadly and returns pointer-rich digests; also transcribes (logs, audio, OCR, verbatim copy-out) without judging. | Read-only by default; writes only transcription and easy single-file fill-in under the Scout-tier gates in `AGENTS.md`. |
+| Ranger / strategist | Sonnet 5.5 medium (OpenAI: Terra 6.1 medium) | Decomposes objectives, scouts dependencies, implements coordinated multi-file changes, owns acceptance, and provides tier-2 support. | Read/write tools; no nested dispatch. |
+| Single-file editor / Fighter / doer | Sonnet 5.5 low | Implements a task scoped to one file and runs its named check. | Read/write tools for the assigned file. |
+| Oracle | Opus 5.5 medium | Plans every task up front, diagnoses failures, replans. | Consult mode is read-only. Fix mode may edit only assigned files and run named checks. |
+
+## Plan first, so attempt one is a one-shot
+
+The Oracle plans each task before any editor sees it. A task leaves planning with its exact file scope, signatures, Google-style docstring intent, order of edits, acceptance check, and verify command, so the editor fills in the plan and designs nothing. Attempt 1 therefore measures the Oracle's plan: a first-attempt pass means the plan was sufficient; a first-attempt failure is evidence about the plan before it is evidence about the editor. Ranger decides whether a task needs an Oracle plan (operator, 2026-12-14); a task whose whole plan fits in one sentence needs none. The Dispatcher never requests an Oracle plan, except that it routes a planning request (operator names Oracle, `architect`/`plan` keyword, or plan mode) to enter at Oracle.
 
 ## Routing
 
-- Start with the Leader when it can resolve the task with the available evidence and tools.
-- Use a Fighter for a bounded implementation that benefits from a separate executor or independent file set.
-- Use a Scout for bulk reading, search, or log inspection whose output can be a pointer-rich digest.
-- Escalate to Oracle when the problem needs higher expertise, independent diagnosis, or a direct fix that avoids an unnecessary handoff.
-- Escalation is not a mandatory ladder. The role that receives the task may complete it if its mode, tools, and assigned scope allow.
-- Preserve useful task context across handoffs. A handoff must state the goal, evidence, exact file scope, role mode, constraints, and acceptance checks.
+- The Dispatcher is the default session in every harness. It routes a work unit by the assignment rule (one effective file with no schema, persistence, auth or generated tag -> Fighter, otherwise Ranger; see `AGENTS.md`, "Intake, planning, and handoff"); it does not decide strategy. Scout supplies the file, caller and reader lists the rule reads. Scry is for tool or skill selection only, not task routing.
+- **Escalate to Ranger when any trigger fires** (deterministic, never a feeling): the task touches more than one file; an objective has 3 or more steps; a single-file task has failed verify twice; the task touches a schema, auth, persistence, or public interface; two requirements conflict or a requirement is silent on a blocking choice. Ranger returns a task list or executes the planned task; the Dispatcher owns dispatch.
+- **Ranger escalates to the Oracle** (operator, 2026-12-14): to plan a task when Ranger judges the plan non-trivial, and at ladder steps 4 and 6. The Dispatcher routes only to Fighter or Ranger and never escalates past Ranger; a planning request enters at Oracle by name and is not an escalation.
+- Tier-2 support is never the Dispatcher's brain. If a window or harness squashes Ranger into the Dispatcher, the renderer warns that no separate strategist is available.
+- Ranger owns multi-file implementation, integration, and acceptance. Ranger may scout dependencies and adapt the edit order within the approved file scope.
+- Single-file tasks start with the Fighter (Sonnet low), who implements its plan (the Oracle's, where Ranger requested one) and runs its named check.
+- The Scout reads and transcribes; it does not implement or verify.
+- Route each task by its file scope and failed-verification count using the ladder below; do not skip steps.
+- Preserve useful task context across handoffs: goal, evidence, exact file scope, role mode, constraints, and acceptance checks.
+- This policy applies to every harness `.harness` exports to. A harness with no distinct model for a role runs that role in the Dispatcher's context, except Ranger, which keeps its own model.
+- Scout and the Dispatcher are one model tier (the lowest, below Fighter) split by effort when using generalist lab models, Scout low and Dispatcher medium. When specialized fine-tuned models are available, the harness switches agilely: Orchestrator (Dispatcher) and Oracle use a reasoning/strategy model (broad, TRIZ-level, speaking in intents and function headers, helping get unstuck), Fighter uses a tactical coding model (task-specific coding think tokens), and in an OSS harness Ranger uses a generalist model at a higher thinking tier (escalated to before Oracle). If Oracle cannot code, it only points out where to look (`Consult`) and Ranger or Fighter implements the fix.
+- Local (ollama) party: Scout Qwen3.5 0.8B low; Dispatcher (orchestrator) `qwopus3.5-reasoning-128k:4b` medium; Ranger `gemma4-q3:32k` medium; Fighter `kestrel-coder-128k:4b` low; Oracle `qwopus3.5-reasoning-128k:4b` medium (or `qwen38-27b-oracle:32k` when configured).
+
+## Task ladder (divide and conquer)
+
+Ranger splits the objective into small tasks, each with one file scope and one verify command; Ranger has the Oracle plan the non-trivial ones; the Dispatcher dispatches them and runs the ladder below, counting failed verifies. Dispatch order is decided up front, with no approval step between handoffs.
+
+Each task gets up to five attempts, then a replan. Each task climbs on its own count of failed verifies. One dispatch is one attempt. Counts are never shared between tasks.
+
+| Step | Single-file owner | Multi-file owner | Does |
+|---|---|---|---|
+| 1 | Fighter | Ranger | Implements the Oracle's plan and runs verify |
+| 2 | Fighter | Ranger | Starts from the prior failing line and runs verify |
+| 3 | Ranger (tier 2 support) | Ranger | Takes over, repairing the contract if it was misapplied; runs verify |
+| 4 | Oracle (tier 3 support) | Oracle | Consults on the failed contract and evidence; returns a diagnosis and a revised plan |
+| 5 | Fighter | Ranger | Last attempt, against the Oracle's revised plan; runs verify |
+| 6 | Oracle | Oracle | Replans: splits the task, amends upstream intent, or rewrites the contract. Not an attempt; the last step |
+
+- A passing verify ends the climb at any step.
+- Step 6 output re-enters at step 1 as new tasks and inherits the used Oracle count.
+- An Oracle task must declare `Consult` or `Fix`; omit the mode and it defaults to `Consult`.
+- Preserve the failed command and its discriminating output at every step; do not repeat a failed attempt without changing its owner or contract.
+- **Hard stop after 3 escalations (operator, 2026-12-07):** If a task remains stuck after 3 escalated/downstream or Oracle iterations without progress, stop immediately for human review and report what was ruled out — do not burn tokens retrying.
 
 ## Oracle dispatch contract
 
@@ -32,15 +64,17 @@ Every Oracle task declares one mode:
 - `Consult`: inspect evidence and return a bounded diagnosis or plan; do not mutate files or run commands.
 - `Fix`: implement the assigned change, run only the named checks, and return changed paths and results. Do not dispatch or delegate to another agent.
 
-If the dispatch omits a mode, use `Consult`. If a Fix assignment omits file scope or checks, report the missing contract and do not guess. The Leader remains accountable for integration and acceptance. Tool allowlists constrain available actions; prompts and task scopes are instructions, not a filesystem sandbox.
+If the dispatch omits a mode, use `Consult`. If a Fix assignment omits file scope or checks, report the missing contract and do not guess. Ranger remains accountable for integration and acceptance. Tool allowlists constrain available actions; prompts and task scopes are instructions, not a filesystem sandbox.
 
 ## Evidence and completion
 
 - A Scout digest helps locate evidence; it is not itself a pass/fail result.
 - The assigned executor reports exact checks and their observed outcomes.
-- The Leader integrates the result, verifies the acceptance conditions, and records unresolved unknowns.
+- Ranger integrates the result, verifies the acceptance conditions, and records unresolved unknowns.
 - Do not make model, cost, latency, or success-rate claims without measurements for the selected route.
 
 ## Superseded rule
+
+The 2026-12-02 ladder (same owners; no Oracle up-front planning, no named transcriber or multi-file editor roles) was refined 2026-12-05 by operator instruction. The old model-specific ladder is no longer current.
 
 The fixed Opus/Sonnet gate ladder and read-only-only Oracle contract were superseded 2026-11-22. Prior wording is summarized in `150-orchestration.superseded-2026-11-22.md`.

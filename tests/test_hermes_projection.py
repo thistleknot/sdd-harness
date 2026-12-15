@@ -159,18 +159,18 @@ def test_party_projection_sets_four_roles_and_preserves_unowned_config(native_br
     before = json.loads(path.read_text(encoding="utf-8"))
     before.update(copy.deepcopy(unowned))
     path.write_text(json.dumps(before), encoding="utf-8")
-    roles = {"leader": "party-leader", "fighter": "party-fighter",
+    roles = {"dispatcher": "party-dispatcher", "leader": "party-leader", "fighter": "party-fighter",
              "scout": "party-scout", "oracle": "party-oracle"}
     payload = {"provider": "litellm", "base_url": "http://127.0.0.1:4000/v1", "models": roles}
 
     result = bridge.project_party(payload)
     after = json.loads(path.read_text(encoding="utf-8"))
-    assert result == {"default_model": "party-leader", "delegation_model": "party-fighter",
-                      "aliases": ["fighter", "leader", "oracle", "scout"],
+    assert result == {"default_model": "party-dispatcher", "delegation_model": "party-fighter",
+                      "aliases": ["dispatcher", "fighter", "leader", "oracle", "scout"],
                       "changed": True, "snapshot": result["snapshot"]}
     assert result["snapshot"]
     assert after["providers"]["litellm"]["api"] == payload["base_url"]
-    assert after["model"] | {} == {**before.get("model", {}), "provider": "custom:litellm", "default": "party-leader"}
+    assert after["model"] | {} == {**before.get("model", {}), "provider": "custom:litellm", "default": "party-dispatcher"}
     assert {key: after["model_aliases"][key]["model"] for key in roles} == roles
     assert after["delegation"]["model"] == "party-fighter"
     assert after["mcp_servers"] == before["mcp_servers"] and after["sentinel"] == before["sentinel"]
@@ -193,7 +193,7 @@ def test_party_projection_rejects_invalid_roles_before_snapshot(native_bridge):
     """Require a missing alias; guarantee no Hermes config mutation starts."""
     bridge, path, calls = native_bridge
     before = path.read_bytes()
-    with pytest.raises(ValueError, match="four non-empty role model IDs"):
+    with pytest.raises(ValueError, match="five non-empty role model IDs"):
         bridge.project_party({"provider": "litellm", "base_url": "http://localhost/v1",
                               "models": {"leader": "party-leader"}})
     assert path.read_bytes() == before and calls["snapshot"] == calls["config_save"] == 0
@@ -206,7 +206,8 @@ def test_party_snapshot_failure_prevents_native_save(native_bridge, monkeypatch)
     monkeypatch.setattr(bridge, "create_quick_snapshot", lambda **kwargs: None)
     with pytest.raises(RuntimeError, match="snapshot"):
         bridge.project_party({"provider": "litellm", "base_url": "http://localhost/v1",
-                              "models": {"leader": "L", "fighter": "F", "scout": "S", "oracle": "O"}})
+                              "models": {"dispatcher": "D", "leader": "L", "fighter": "F", "scout": "S",
+                                         "oracle": "O"}})
     assert path.read_bytes() == before and calls["config_save"] == 0
 
 
@@ -216,7 +217,8 @@ def test_party_readback_failure_is_not_reported_as_success(native_bridge, monkey
     monkeypatch.setattr(bridge, "save_config", lambda config, **kwargs: None)
     with pytest.raises(RuntimeError, match="readback"):
         bridge.project_party({"provider": "litellm", "base_url": "http://localhost/v1",
-                              "models": {"leader": "L", "fighter": "F", "scout": "S", "oracle": "O"}})
+                              "models": {"dispatcher": "D", "leader": "L", "fighter": "F", "scout": "S",
+                                         "oracle": "O"}})
     assert calls["snapshot"] == 1 and path.is_file()
 
 

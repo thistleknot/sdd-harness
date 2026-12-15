@@ -1,5 +1,15 @@
 #!/usr/bin/env python3
-"""
+"""| Stage | Mechanism | Tag | Requirements |
+|---|---|---|---|
+| CHECK | Inspect local service health and resolve requested harnesses | [mandatory] | R1 |
+| INSTALL | Publish plugin artifacts to native harness locations | [mandatory] | R1, R2 |
+
+R1: WHEN a target is selected, the installer MUST use that client's installation path.
+R2: WHEN the obsolete Pi extension is present, the installer MUST archive it outside Pi's TypeScript discovery.
+CLOSED: The project-relative Pi extension destination only served the home project and the old entry failed the native factory check.
+Preconditions: The plugin sources are readable and the selected install directories are writable.
+Failure modes: Filesystem or native installer failures propagate.
+
 SDD Harness Plugin Installer
 
 Detects installed harnesses and wires the SDD plugin into each one's native config.
@@ -235,15 +245,23 @@ def install_codex():
 
 
 def install_pi():
-    """Install plugin for Pi."""
-    print("\n[Pi]")
-    pi_ext_dir = HOME / ".pi" / "extensions"
-    pi_ext_dir.mkdir(parents=True, exist_ok=True)
+    """Install the global Pi factory and archive the obsolete project copy.
 
-    shutil.copy2(
-        PLUGIN_ROOT / ".pi" / "extensions" / "sdd-harness.ts",
-        pi_ext_dir / "sdd-harness.ts"
-    )
+    Require: The packaged extension and Pi home are accessible.
+    Guarantee: Reinstalling preserves any unrelated project extension.
+    """
+    print("\n[Pi]")
+    pi_home = HOME / ".pi"
+    pi_ext_dir = pi_home / "agent" / "extensions"
+    pi_ext_dir.mkdir(parents=True, exist_ok=True)
+    legacy = pi_home / "extensions" / "sdd-harness.ts"
+    source = PLUGIN_ROOT / ".pi" / "extensions" / "sdd-harness.ts"
+    if legacy.is_file():
+        legacy_text = legacy.read_text(encoding="utf-8")
+        if "sdd-harness Pi extension" in legacy_text and "export const extension: Extension" in legacy_text:
+            legacy.rename(legacy.with_suffix(".ts.disabled"))
+
+    shutil.copy2(source, pi_ext_dir / source.name)
     print(f"  Extension: {pi_ext_dir / 'sdd-harness.ts'}")
 
 

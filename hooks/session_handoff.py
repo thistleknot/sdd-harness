@@ -50,6 +50,7 @@ from conversation_store import project_identity
 
 MEMORY_DIR = Path(os.path.expanduser("~/memory-bank"))
 HANDOFF_DIR = MEMORY_DIR / "handoffs"
+OBJECTIVE_TURNS, OBJECTIVE_TURN_CHARS = 6, 200      # how many recent operator turns the handoff carries, and how much of each
 
 
 def derive_objective(transcript_path: str | None) -> str:
@@ -62,9 +63,19 @@ def derive_objective(transcript_path: str | None) -> str:
     `objective = args.objective or payload.get("objective", "")` was always empty
     in hook mode. It does carry `transcript_path`, which nothing read.
 
-    Returns the first substantive operator turn (the stated objective) and, when the
-    latest turn has moved on, that too — so a resumed session sees both what the work
-    was for and where it had got to. Empty string if nothing usable.
+    AMENDED 2026-12-01 (operator: "role-based model routing? Why is the topic that when
+    we're talking about graph"). The first-turn-plus-last-turn rule labelled a session by
+    how it opened: a session that began with a model-routing question and spent most of
+    its time on the graph was handed on as "model routing", and the turn that defined the
+    real work (resume the auto-ontology evaluation) sat in the middle and was dropped.
+    It also read only `user` records, so every message the operator typed while a turn
+    was running (recorded as `queue-operation`, operation `enqueue`) never reached the
+    handoff; 4 of the 9 operator turns in that session were queued ones.
+
+    Returns the OBJECTIVE_TURNS newest substantive operator turns, newest first, each cut
+    to OBJECTIVE_TURN_CHARS, plus the opening turn when it has aged out of that window, so
+    a resumed session reads where the work is now and how it began. A queued message and
+    its later delivered copy count once. Empty string if nothing usable.
     """
     if not transcript_path:
         return ""
@@ -82,9 +93,12 @@ def derive_objective(transcript_path: str | None) -> str:
                     rec = json.loads(line)
                 except Exception:
                     continue
-                if rec.get("type") != "user" or rec.get("isMeta"):
+                if rec.get("type") == "queue-operation" and rec.get("operation") == "enqueue":
+                    content = rec.get("content")        # typed while a turn was running; never recorded as a `user` record
+                elif rec.get("type") == "user" and not rec.get("isMeta"):
+                    content = (rec.get("message") or {}).get("content")
+                else:
                     continue
-                content = (rec.get("message") or {}).get("content")
                 if isinstance(content, list):
                     # A list payload carrying tool_result blocks is the harness
                     # replying to itself, not the operator speaking.
@@ -104,13 +118,16 @@ def derive_objective(transcript_path: str | None) -> str:
                 # Slash-command envelopes and bare hook echoes are not intent.
                 if not text or text.startswith("<command-") or len(text) < 12:
                     continue
-                turns.append(" ".join(text.split()))
+                text = " ".join(text.split())
+                if text not in turns:                   # a queued message is recorded again once it is delivered
+                    turns.append(text)
         if not turns:
             return ""
-        first = turns[0][:400]
-        if len(turns) > 1 and turns[-1][:400] != first:
-            return f"{first}\n\nLatest focus: {turns[-1][:400]}"
-        return first
+        recent = turns[-OBJECTIVE_TURNS:][::-1]
+        lines = ["Operator turns, newest first:"] + [f"{i}. {t[:OBJECTIVE_TURN_CHARS]}" for i, t in enumerate(recent, 1)]
+        if turns[0] not in recent:
+            lines.append(f"Opened with: {turns[0][:OBJECTIVE_TURN_CHARS]}")
+        return "\n".join(lines)
     except Exception:
         return ""
 

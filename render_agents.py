@@ -2,10 +2,11 @@
 |---|---|---|---|
 | LOAD | Read role/provider/harness declarations from tiers.toml and agent bodies | [mandatory] | R1 |
 | RESOLVE | Resolve provider bindings, per-model effort support, and role squashing through party.py | [mandatory] | R1, R4 |
-| PROJECT | Emit native agents, declared fixed-model role aliases, and model catalog settings through harness_write artifacts | [mandatory] | R1, R3, R7-R8, REQ #118 |
+| PROJECT | Emit native agents, declared fixed-model role aliases, and model catalog settings through harness_write artifacts | [mandatory] | R1, R3, R7-R14, REQ #118, REQ #28 |
 | MIGRATE | Move generated Codex party tables into named profile files and remove their owned marker block | [opt] | REQ #118 |
 | WRITE | Apply only with --apply, backing up every changed destination | [mandatory] | R1 |
 
+R18: WHEN OpenCode or Pi activates the local Ollama party, the renderer MUST project the five configured roles to the local-party provider and preserve their selection on default regeneration while retaining cloud templates and tool permissions.
 R1: WHEN party rendering targets Codex, the system MUST emit each role/provider profile as a top-level ~/.codex/<profile>.config.toml file and remove only generated legacy profile tables from the owned marker block.
 R2: WHEN an OpenCode native task invokes the Oracle role, the projected role MUST accept the inline task prompt and return its result inline; packet files are optional and MUST NOT be required unless the caller names a packet protocol.
 R3: WHEN OpenCode renders a role, the system MUST resolve it to its configured provider model alias.
@@ -14,9 +15,18 @@ R5: IF the OpenCode model is absent from `no_reasoning_models`, then the system 
 R6: WHEN a provider binding lists an alias in `no_reasoning_models`, the system MUST reject a malformed list before projecting OpenCode artifacts.
 R7: WHEN an OpenCode provider declares `model_catalog`, the renderer MUST validate and emit each listed model's name, reasoning capability, context/output limits, and declared party effort variant.
 R8: WHEN an OpenCode provider declares an `agent_aliases` entry, the renderer MUST emit a unique agent from its named source role with the declared fixed model and effort, preserving the source role's prompt and permissions.
-CLOSED: Embedded [profiles.*] role tables are rejected because Codex CLI 0.134+ requires named profile settings in separate files. Dynamic Oracle selection from a point-in-time VRAM check is rejected until one GPU admission lease covers competing local workloads; the check alone cannot reserve memory.
+CLOSED: Embedded [profiles.*] role tables are rejected because Codex CLI 0.134+ requires named profile settings in separate files. Dynamic Oracle selection from a point-in-time VRAM check is rejected until one GPU admission lease covers competing local workloads; the check alone cannot reserve memory. Exact model IDs in AgY custom-agent `model` frontmatter are rejected after AgY failed to discover that agent; tier values are used in frontmatter, and exact IDs are passed through CLI `--model` routes.
+R9: WHEN AgY renders its party, the system MUST emit native Markdown agents with supported model-tier frontmatter and exact, catalog-verified CLI model routes; the Leader MUST use the built-in Orchestrator for multi-step work and recommend direct Hydrogen for bounded tasks.
+R10: WHEN AgY role files are applied, the system MUST write only generated role filenames and preserve every unrelated file in the global agents directory.
+R11: WHEN rendering Pi's OpenAI party, the renderer MUST verify the resolved model IDs against Pi's native catalog.
+R12: WHEN applying Pi session defaults, the renderer MUST set the model from the resolved Dispatcher role.
+R13: WHEN the Pi OpenAI Dispatcher delegates single-file implementation, the routing policy MUST select the Fighter's low thinking setting.
+R14: WHEN a party publishes its strategist, the renderer MUST expose it as Ranger with its resolved model and reasoning effort.
+R15: WHEN Pi, Codex, or OpenCode exports Ranger, the renderer MUST use the single Ranger brief for planning, coordinated implementation, and acceptance.
+R16: WHEN OpenCode exports Ranger, the renderer MUST publish one native OpenAI Ranger and keep the local Dispatcher and Fighter models.
+R17: WHEN OpenCode has an inline orchestrator prompt and task allowlist, the renderer MUST revise its Ranger handoff without duplicating the prior route.
 Preconditions: tiers.toml and declared agent bodies are readable; capability lists and alias declarations are well-formed; Codex profiles use supported top-level TOML keys; native task consumers accept inline results; every emitted OpenCode LiteLLM alias exists in LiteLLM config.
-Failure modes: malformed or ambiguous owned profile blocks stop rendering before writes.
+Failure modes: malformed or ambiguous owned profile blocks stop rendering before writes; missing AgY role bindings or canonical source bodies stop projection before writes.
 
 Render the party into every harness's native agent settings.
 
@@ -39,7 +49,8 @@ Two paths live here:
       claude    agents/*.md in the vault (sync-to-claude.ps1 copies them to ~/.claude)
       codex     agent TOMLs + named profile config files (legacy marker block migrated)
       opencode  agents/<role>-<provider>.md + effort variants merged into opencode.json
-      pi        ~/.pi/agent/agents/<role>-<provider>.md (refuses a model not in models.json)
+      pi        ~/.pi/agent/agents/ (checks native OpenAI or configured custom models)
+      agy       ~/.gemini/config/agents/harness-<role>.md (native roles; exact model via CLI --model)
       kiro, gemini, hermes   one instruction document each: their native agent formats
                              are unverified on this machine
 
@@ -54,6 +65,8 @@ import datetime as _dt
 import difflib
 import json
 import re
+import shutil
+import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -378,8 +391,8 @@ def party_claude(schema: dict, party: Party, leader: bool) -> Rendered:
                     "effort_value": r.effort_value, "tools": list(r.tools)}
         text = render_claude(resolved, description, body).replace("\n", eol)
         arts.append(Artifact(agent_dir / f"{r.name}.md", text, "file"))
-    if leader and party.leader():
-        ld = party.leader()
+    if leader and party.session():
+        ld = party.session()
         arts.append(Artifact(_expand(schema, "claude", "settings"),
                              json.dumps({"model": ld.model, "effortLevel": ld.effort_value}), "jsonmerge"))
     return Rendered(arts, list(party.warnings))
@@ -412,12 +425,14 @@ def party_codex(schema: dict, party: Party, leader: bool) -> Rendered:
                     f"developer_instructions = {_toml_multiline(body)}\n")
             arts.append(Artifact(agent_dir / f"{stem}.toml", text, "file"))
         if r.squashed_into is None:
-            profile_name = f"party_{r.role}_{party.provider}"
+            profile_name = f"party_{r.name}_{party.provider}"
             profiles[profile_name] = (
                 f"model = {_toml_str(_model_id(schema, 'codex', party.provider, r.model))}\n"
                 f"model_provider = {_toml_str(provider_ref)}\n"
                 f"{r.effort_key} = {_toml_str(r.effort_value)}\n"
             )
+            if r.role == "leader" and r.kind == "agent":
+                profiles[profile_name] += f"developer_instructions = {_toml_multiline(body)}\n"
     arts.extend(Artifact(config.with_name(f"{name}.config.toml"), body, "file")
                 for name, body in profiles.items())
     return Rendered(arts, list(party.warnings))
@@ -523,6 +538,15 @@ def _codex_profile_migration_artifacts(config_path: Path, rendered_profiles: set
     return artifacts
 
 
+def _opencode_permissions(tools: tuple | list) -> dict:
+    """Map a role's tools to OpenCode permissions, denying capabilities outside the mapping."""
+    permissions = dict.fromkeys(ALL_OPENCODE_PERMS, "deny")
+    for tool in tools:
+        for permission in OPENCODE_PERMS.get(tool, []):
+            permissions[permission] = "allow"
+    return permissions
+
+
 def _opencode_frontmatter(schema: dict, party: Party, r: RoleSetting, description: str, stem: str) -> str:
     """Build an OpenCode agent header with only supported reasoning controls.
 
@@ -544,17 +568,14 @@ def _opencode_frontmatter(schema: dict, party: Party, r: RoleSetting, descriptio
     Raises:
         RenderError: If the provider capability list is malformed.
     """
-    perms = {p: "deny" for p in ALL_OPENCODE_PERMS}
-    for tool in r.tools:
-        for p in OPENCODE_PERMS.get(tool, []):
-            perms[p] = "allow"
+    perms = _opencode_permissions(r.tools)
     lines = [FENCE, _header(schema, "opencode", party.provider), f"name: {stem}", f"description: {_yaml_str(description)}",
              "mode: subagent", f"model: {_model_id(schema, 'opencode', party.provider, r.model)}"]
     binding = schema["binding"][party.provider]
     if party.provider in VARIANT_PROVIDERS and _model_supports_effort(binding, r.model):
         lines.append(f"variant: party_{r.effort}")
     lines.append("permission:")
-    lines += [f"  {p}: {perms[p]}" for p in ALL_OPENCODE_PERMS]
+    lines += [f"  {permission}: {decision}" for permission, decision in perms.items()]
     lines.append(FENCE)
     return "\n".join(lines) + "\n"
 
@@ -605,7 +626,8 @@ def party_opencode(schema: dict, party: Party, leader: bool) -> Rendered:
     if not isinstance(agent_aliases, list):
         raise RenderError("binding agent_aliases must be a list")
     alias_names: set[str] = set()
-    source_role_keys = {role.role for role in party.agent_roles()}
+    local_roles = [role for role in party.agent_roles() if role.role != "leader"]
+    source_role_keys = {role.role for role in local_roles}
     for alias in agent_aliases:
         if not isinstance(alias, dict):
             raise RenderError("agent_aliases entries must be tables")
@@ -625,7 +647,7 @@ def party_opencode(schema: dict, party: Party, leader: bool) -> Rendered:
         if effort is not None and not _model_supports_effort(binding, model):
             raise RenderError(f"agent alias {alias_name!r} cannot set effort for no-reasoning model {model!r}")
     rendered_names: set[str] = set()
-    for r in party.agent_roles():
+    for r in local_roles:
         description, body, _ = _source(r.name)
         stem = _stem(schema, "opencode", party, r)
         if stem in rendered_names:
@@ -693,13 +715,68 @@ def party_opencode(schema: dict, party: Party, leader: bool) -> Rendered:
     else:
         notes.append(f"opencode: effort is not expressible for {party.provider} models (no reasoning variant known); "
                      "the model is set, the effort is advisory")
-    if leader and party.leader():
-        ld = party.leader()
+    if leader and party.session():
+        ld = party.session()
         arts.append(Artifact(config, json.dumps({"model": _model_id(schema, "opencode", party.provider, ld.model)}), "jsonmerge"))
     return Rendered(arts, notes)
 
 
+def _opencode_ranger(schema: dict) -> Artifact:
+    """Merge the single native Ranger route independently of the default party provider.
+
+    Require: OpenCode's native model catalog defines the OpenAI model and medium variant.
+    Guarantee: Ranger receives the shared prompt and cannot dispatch another agent.
+    Maintain: Existing orchestrator tools, routes, and provider settings survive.
+    """
+    config = _expand(schema, "opencode", "config")
+    role = schema["role"]["leader"]
+    description, body, _ = _source(role["name"])
+    ranger_permissions = _opencode_permissions(role["tools"])
+    ranger_permissions["task"] = "deny"
+    agents = {"ranger": {
+        "description": description,
+        "mode": "subagent",
+        "model": "openai/" + schema["binding"]["openai"][role["tier"]],
+        "variant": role["reasoning"],
+        "prompt": body,
+        "permission": ranger_permissions,
+    }}
+    existing = hw.load_jsonc(hw.read_existing(config) or "{}")
+    orchestrator = existing.get("agent", {}).get("orchestrator")
+    if isinstance(orchestrator, dict) and isinstance(orchestrator.get("permission", {}).get("task"), dict):
+        former_routing = ("Use doer for approved single-file implementation and ranger for coordinated multi-file "
+                          "implementation. Give ranger the plan, assigned files, and verification command. If Ranger's "
+                          "provider cannot authenticate, report it and keep the assignment with the Leader.")
+        routing = ("You are the Dispatcher: route work and track verification. Use doer for approved single-file "
+                   "implementation. Use ranger for decomposition, coordinated multi-file implementation, and acceptance. "
+                   "Send the objective, assigned files, and verification command. If Ranger cannot authenticate, report "
+                   "the blocked handoff.")
+        patch = {"permission": {"task": {"ranger": "allow"}}}
+        prompt = orchestrator.get("prompt")
+        if isinstance(prompt, str) and not prompt.lstrip().startswith("{file:") and routing not in prompt:
+            prompt = prompt.removeprefix("You are Leader. ").rstrip().removesuffix(former_routing).rstrip()
+            patch["prompt"] = "\n\n".join(filter(None, [prompt, routing]))
+        agents["orchestrator"] = patch
+    return Artifact(config, json.dumps({"agent": agents}), "jsonmerge")
+
+
 def _pi_known_models(schema: dict, provider: str) -> set | None:
+    """Resolve available Pi model IDs for a provider.
+
+    Require: Pi is on PATH for the native OpenAI catalog.
+    Guarantee: Custom-provider checks retain the existing models.json lookup.
+    """
+    if provider == "openai":
+        executable = shutil.which("pi")
+        if executable is None:
+            raise RenderError("Pi executable is required to check the native OpenAI model catalog")
+        try:
+            catalog = subprocess.run([executable, "-ne", "--list-models"], capture_output=True,
+                                     text=True, encoding="utf-8", errors="replace", timeout=15, check=True)
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise RenderError("Pi could not list its native OpenAI models") from exc
+        rows = (line.split() for line in catalog.stdout.splitlines())
+        return {columns[1] for columns in rows if len(columns) >= 2 and columns[0] == provider}
     path = _expand(schema, "pi", "models")
     existing = hw.read_existing(path)
     if existing is None:
@@ -713,16 +790,28 @@ def _pi_known_models(schema: dict, provider: str) -> set | None:
 
 
 def party_pi(schema: dict, party: Party, leader: bool) -> Rendered:
+    """Project the resolved party into Pi's agent and session settings.
+
+    Require: The native catalog or custom model registry contains the requested IDs.
+    Guarantee: The OpenAI Fighter and Ranger receive their respective scoped contracts.
+    Maintain: Existing Fighter directives and unrelated Pi settings survive export.
+    """
     agent_dir = _expand(schema, "pi", "agent_dir")
     known = _pi_known_models(schema, party.provider)
     arts, notes = [], list(party.warnings)
+    catalog = "Pi's native catalog" if party.provider == "openai" else "pi's models.json"
+    leader_role = party.session()
+    if leader and party.provider == "openai" and leader_role is not None:
+        required = {role.model for role in party.roles if role.role in {"dispatcher", "leader", "doer"}}
+        missing = sorted(required - known)
+        if missing:
+            raise RenderError(f"{catalog} does not list the requested OpenAI models: {', '.join(missing)}")
     for r in party.agent_roles():
         if known is None or r.model not in known:
-            notes.append(f"SKIP pi/{party.provider} {r.name}: model {r.model!r} is not in pi's models.json "
-                         f"(providers.{party.provider}.models); add it there first")
+            notes.append(f"SKIP pi/{party.provider} {r.name}: model {r.model!r} is not in {catalog}")
             continue
         description, body, _ = _source(r.name)
-        stem = _stem(schema, "pi", party, r)
+        stem = r.name if party.provider == "openai" and r.role == "leader" else _stem(schema, "pi", party, r)
         tools = []
         for t in r.tools:
             tools += [x for x in PI_TOOLS.get(t, []) if x not in tools]
@@ -730,11 +819,28 @@ def party_pi(schema: dict, party: Party, leader: bool) -> Rendered:
                  f"model: {_model_id(schema, 'pi', party.provider, r.model)}", f"{r.effort_key}: {r.effort_value}",
                  "systemPromptMode: replace", "inheritProjectContext: true", "inheritSkills: false",
                  f"tools: {', '.join(tools)}", "defaultContext: fork", FENCE]
+        if party.provider == "openai" and r.role == "doer":
+            existing = hw.read_existing(agent_dir / "fighter.md")
+            if existing is None:
+                existing = hw.read_existing(agent_dir / "coder.md")
+            metadata = front[1:-1]
+            if existing is not None:
+                existing_front, body = split_frontmatter(normalize(existing))
+                metadata = existing_front.splitlines()
+                body = body.replace("You are `coder`:", "You are `fighter`:", 1)
+            metadata = [line for line in metadata
+                        if not re.match(r"^(name|description|model|thinking|fallbackModels)\s*:", line)]
+            model = _model_id(schema, "pi", party.provider, r.model)
+            fields = ["name: fighter", "description: Implements and verifies an assigned single-file change.",
+                      f"model: {model}", f"{r.effort_key}: {r.effort_value}"]
+            content = "\n".join([FENCE, *fields, *metadata, FENCE, body])
+            arts.append(Artifact(agent_dir / "fighter.md", content, "file"))
+            continue
         arts.append(Artifact(agent_dir / f"{stem}.md", "\n".join(front) + "\n" + body, "file"))
-    if leader and party.leader() and known is not None and party.leader().model in known:
-        ld = party.leader()
+    if leader and leader_role is not None and known is not None and leader_role.model in known:
         arts.append(Artifact(_expand(schema, "pi", "settings"), json.dumps({
-            "defaultProvider": party.provider, "defaultModel": ld.model, "defaultThinkingLevel": ld.effort_value}), "jsonmerge"))
+            "defaultProvider": party.provider, "defaultModel": leader_role.model,
+            "defaultThinkingLevel": leader_role.effort_value}), "jsonmerge"))
     return Rendered(arts, notes)
 
 
@@ -755,7 +861,89 @@ def party_doc(schema: dict, harness: str) -> Rendered:
     return Rendered([Artifact(path, "\n".join(lines) + "\n\n" + rules.strip("\n") + "\n", "mdblock")], [])
 
 
-PARTY_RENDERERS = {"claude": party_claude, "codex": party_codex, "opencode": party_opencode, "pi": party_pi}
+def party_agy(schema: dict, party: Party, leader: bool) -> Rendered:
+    """Render AgY's native role agents with explicit exact-model launch routes.
+
+    Require: AgY role bindings resolve to live catalog IDs and canonical Oracle/Doer bodies exist.
+    Guarantee: Leader, Oracle, and Doer roles become native agents; exact model IDs are supplied
+        through CLI `--model` commands while agent frontmatter contains supported tier names.
+    Maintain: Leader/Orchestrator runs on Hydrogen (medium), Doer on Carbon (medium), and Oracle
+        on Neon (medium); only generated role filenames are written.
+    Assert: All required roles resolve and each declared tier belongs to AgY's native enum.
+    Called by: `render_party` for the AgY harness.
+    Depends on: `party.py`, `harness_write`, and canonical Claude role bodies.
+
+    Args:
+        schema: Parsed harness and provider configuration.
+        party: Resolved AgY party.
+        leader: Whether session defaults were requested; AgY has no persistent model-default artifact.
+
+    Returns:
+        Native custom-agent files and renderer notes.
+
+    Raises:
+        RenderError: If a role binding or required source body is unavailable.
+    """
+    agent_dir = _expand(schema, "agy", "agent_dir")
+    roles = {role.role: role for role in party.roles}
+    frontmatter_tiers = {"dispatcher": "inherit", "leader": "pro", "oracle": "pro", "doer": "pro"}
+    supported_tiers = {"inherit", "flash", "pro"}
+    artifacts = []
+    for role_key in ("dispatcher", "leader", "oracle", "doer"):
+        role = roles.get(role_key)
+        if role is None or not role.model:
+            raise RenderError(f"agy: missing model binding for role {role_key!r}")
+        model_tier = frontmatter_tiers[role_key]
+        if model_tier not in supported_tiers:
+            raise RenderError(f"agy: unsupported custom-agent model tier {model_tier!r}")
+        name = f"harness-{role.name}"
+        if role_key == "dispatcher":
+            leader_model = roles["leader"].model
+            doer_model = roles["doer"].model
+            oracle_model = roles["oracle"].model
+            description = ("Default session (radio operator); routes work to harness-doer, escalates to "
+                           "harness-ranger and harness-oracle on deterministic triggers.")
+            body = (
+                "# Role: Dispatcher\n\n"
+                f"Route work, dispatch Fighters, run verify and count failures. Launch with "
+                f"`agy --agent {name} --model {role.model}` (do not use Orchestrator Neon for "
+                "coordination).\n\n"
+                f"Use `harness-doer` (`--model {doer_model}`) for single-file implementation, "
+                f"`harness-ranger` (`--model {leader_model}`) for multi-file work, decomposition and "
+                f"tier-2 support, and `harness-oracle` (`--model {oracle_model}`) for planning and "
+                "high-uncertainty diagnosis. Exact model selection requires each role's CLI "
+                "launch command; native subagent model metadata accepts tiers only. Keep tool "
+                "calls and delegations minimal to conserve tokens.\n"
+            )
+        else:
+            _, body, _ = _source(role.name)
+            description = {
+                "leader": "Strategist and tier-2 support; decomposes objectives and implements multi-file tasks.",
+                "oracle": "High-uncertainty investigator; consult read-only by default, bounded fix only when assigned.",
+                "doer": "Implements a scoped contract and runs only its named verification.",
+            }[role_key]
+            body = body.lstrip("\r\n")
+        launch = f"agy --agent {name} --model {role.model}"
+        description = f"{description} Exact standalone route: `{launch}`."
+        frontmatter = [
+            FENCE,
+            f"name: {name}",
+            f"description: {_yaml_str(description)}",
+            f"model: {model_tier}",
+            "mainAgent: true",
+            f"subagent: {'true' if role_key in {'leader', 'oracle', 'doer'} else 'false'}",
+            FENCE,
+        ]
+        artifacts.append(Artifact(agent_dir / f"{name}.md", "\n".join(frontmatter) + "\n" + body, "file"))
+    notes = list(party.warnings)
+    notes.append("agy: native subagent model is tier-only; exact Ranger, Oracle and Doer IDs are honored by standalone CLI routes")
+    if leader:
+        notes.append("agy: --leader cannot persist a session model; start with the emitted Dispatcher launch command")
+    return Rendered(artifacts, notes)
+
+
+PARTY_RENDERERS = {"claude": party_claude, "codex": party_codex, "opencode": party_opencode, "pi": party_pi,
+                   "agy": party_agy}
 
 
 def combine(artifacts: list) -> list:
@@ -787,12 +975,58 @@ def combine(artifacts: list) -> list:
     return out
 
 
+def _local_party_activation(schema: dict, harness: str, window: tuple | None) -> Rendered:
+    """Project the local party into the selected harness.
+
+    Require: Existing local-party provider registrations and Pi agent files exist.
+    Guarantee: Role models and efforts follow the resolved Ollama party.
+    Maintain: Existing prompts, permissions, and cloud templates.
+    Assert: Role artifacts are based on all five resolved roles.
+    """
+    party = resolve_party(schema, harness, "ollama", window)
+    roles = {role.role: role for role in party.roles}
+    if set(roles) != {"dispatcher", "reader", "doer", "leader", "oracle"}:
+        raise RenderError("Local party must contain all five roles")
+    prefix = "local-party/"
+    arts = []
+    if harness == "opencode":
+        role_names = {"dispatcher": "orchestrator", "reader": "reader", "doer": "doer",
+                      "leader": "ranger", "oracle": "oracle"}
+        agents = {role_names[key]: {"model": prefix + value.model, "variant": value.effort}
+                  for key, value in roles.items()}
+        patch = {"model": prefix + roles["dispatcher"].model,
+                 "small_model": prefix + roles["reader"].model, "agent": agents}
+        arts.append(Artifact(_expand(schema, harness, "config"), json.dumps(patch), "jsonmerge"))
+    else:
+        agent_dir = _expand(schema, harness, "agent_dir")
+        filenames = {"reader": "reader-ollama.md", "doer": "doer-ollama.md",
+                     "leader": "ranger.md", "oracle": "oracle-ollama.md"}
+        known = _pi_known_models(schema, "local-party")
+        missing = {role.model for role in roles.values()} - (known or set())
+        if missing:
+            raise RenderError("Pi local-party models missing: " + ", ".join(sorted(missing)))
+        for key, filename in filenames.items():
+            path = agent_dir / filename
+            existing = hw.read_existing(path)
+            if existing is None:
+                raise RenderError(f"Missing Pi agent template: {path}")
+            content = re.sub(r"(?m)^model:.*$", "model: " + prefix + roles[key].model, existing, count=1)
+            content = re.sub(r"(?m)^thinking:.*$", "thinking: " + roles[key].effort_value, content, count=1)
+            arts.append(Artifact(path, content, "file"))
+        settings = {"defaultProvider": "local-party", "defaultModel": roles["dispatcher"].model,
+                    "defaultThinkingLevel": roles["dispatcher"].effort_value}
+        arts.append(Artifact(_expand(schema, harness, "settings"), json.dumps(settings), "jsonmerge"))
+    return Rendered(arts, [report(party)])
+
+
 def render_party(schema: dict, harness: str, provider: str | None = None, window: tuple | None = None,
                  leader: bool = False) -> Rendered:
     """All artifacts for one harness: every provider template it speaks, or just `provider`."""
     h = schema.get("harness", {}).get(harness)
     if h is None:
         raise RenderError(f"unknown harness {harness!r}; have {sorted(schema.get('harness', {}))}")
+    if harness in ("opencode", "pi") and provider == "ollama" and leader:
+        return _local_party_activation(schema, harness, window)
     speaks = h.get("providers", [])
     if not speaks:
         if "doc" not in h:
@@ -814,14 +1048,26 @@ def render_party(schema: dict, harness: str, provider: str | None = None, window
         arts += out.artifacts
         notes += [f"{harness}/{prov}: {n}" for n in out.notes]
         notes.append(report(party))
-        if harness == "codex" and leader and party.leader():
-            ld = party.leader()
+        if harness == "codex" and leader and party.session():
+            ld = party.session()
             provider_ref = h.get("provider_refs", {}).get(party.provider, party.provider)
             codex_leader_keys = {
                 "model": _toml_str(_model_id(schema, "codex", party.provider, ld.model)),
                 ld.effort_key: _toml_str(ld.effort_value),
                 "model_provider": _toml_str(provider_ref),
             }
+    local_active = False
+    if harness in ("opencode", "pi") and provider in (None, "all"):
+        settings_key = "config" if harness == "opencode" else "settings"
+        current = hw.load_jsonc(hw.read_existing(_expand(schema, harness, settings_key)) or "{}")
+        local_active = (str(current.get("model", "")).startswith("local-party/")
+                        if harness == "opencode" else current.get("defaultProvider") == "local-party")
+    if local_active:
+        local = _local_party_activation(schema, harness, window)
+        local_files = {artifact.path for artifact in local.artifacts if artifact.mode == "file"}
+        arts = [artifact for artifact in arts if artifact.path not in local_files]
+        arts.extend(local.artifacts)
+        notes.extend(local.notes)
     if harness == "codex":
         config_path = _expand(schema, "codex", "config")
         generated_profiles = {
@@ -830,6 +1076,8 @@ def render_party(schema: dict, harness: str, provider: str | None = None, window
             if artifact.path.parent == config_path.parent and artifact.path.name.endswith(".config.toml")
         }
         arts.extend(_codex_profile_migration_artifacts(config_path, generated_profiles, codex_leader_keys))
+    elif harness == "opencode" and not local_active:
+        arts.append(_opencode_ranger(schema))
     return Rendered(combine(arts), notes)
 
 
@@ -912,10 +1160,10 @@ def _party(args, schema: dict) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--harness", required=True, help="claude, codex, opencode, pi, kiro, gemini, hermes, or all")
+    ap.add_argument("--harness", required=True, help="claude, codex, opencode, pi, agy, kiro, gemini, hermes, or all")
     ap.add_argument("--provider", help="one provider template, or all (default: every one the harness speaks)")
     ap.add_argument("--window", help="clamp the dial to lo:hi step indices, e.g. 0:2")
-    ap.add_argument("--leader", action="store_true", help="also set the session defaults (the Leader); needs one --provider")
+    ap.add_argument("--leader", action="store_true", help="also set the session defaults (the Dispatcher); needs one --provider")
     ap.add_argument("--plan", action="store_true", help="show what would change (diffs), write nothing")
     ap.add_argument("--check", action="store_true", help="diff against current, write nothing; exit 1 on drift")
     ap.add_argument("--apply", action="store_true", help="write the artifacts, backing up what is replaced")

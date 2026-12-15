@@ -105,6 +105,16 @@ gate_style = "none"
 gate_wire  = "none"
 notes      = "Instruction document is generated; enforcement is unverified."
 
+[harness.agy]
+name       = "Google Antigravity CLI"
+root       = "C:/Users/user/.gemini"
+executable = "C:/Users/user/AppData/Local/agy/bin/agy.exe"
+detect     = "config/mcp_config.json"
+can_gate   = false
+gate_style = "none"
+gate_wire  = "none"
+notes      = "Global rules, skills, MCP servers, and declared CLI permission rules are projected; broader gate enforcement is unverified."
+
 [harness.hermes]
 name       = "Hermes Agent"
 root       = "C:/Users/user/AppData/Local/hermes"
@@ -264,6 +274,14 @@ harness  = "hermes"
 strategy = "SKIP"
 reason   = "No shared-rule renderer or live instruction destination was established."
 
+[[cell]]
+artifact = "instructions"
+harness  = "agy"
+strategy = "GENERATE"
+target   = "C:/Users/user/.gemini/AGENTS.md"
+emit     = "additive global rule document with a managed rule block"
+note     = "Antigravity CLI and App discover global AGENTS.md rules; fresh-session loading is not yet probed."
+
 # ---------------------------------------------------------------- agents
 
 # Every agents row below is GENERATE, produced by render_agents.py from tiers.toml (roles,
@@ -293,7 +311,7 @@ artifact = "agents"
 harness  = "opencode"
 strategy = "GENERATE"
 target   = "C:/Users/user/.config/opencode/agents"
-emit     = "<role>-<provider>.md (model, mode, permission map) plus reasoning variants merged into opencode.json"
+emit     = "<role>-<provider>.md (model, mode, permission map) plus reasoning variants and the native OpenAI Ranger merged into opencode.json"
 note     = "Never touches oh-my-opencode-slim.json (plugin uninstalled 2026-11-07; the file is orphaned). The agent renderer projects the LiteLLM and OpenRouter role bindings from ~/.harness/tiers.toml. The local OpenCode catalog labels and role variants are maintained in ~/.config/opencode/opencode.json; the LiteLLM role IDs and targets are specified by litellm-routing.spec.md."
 
 [[cell]]
@@ -301,8 +319,8 @@ artifact = "agents"
 harness  = "pi"
 strategy = "GENERATE"
 target   = "C:/Users/user/.pi/agent/agents"
-emit     = "<role>-<provider>.md read by pi-subagents (model, thinking, tools allowlist)"
-note     = "Was recorded as SKIP with a stale reason: the directory exists. Refuses a model that is not in pi's models.json. Templates: ollama, openrouter. Probed 2026-10-08: pi starts clean with the generated files present and answers (4m20s on the 2b model), but a subagent dispatch was not exercised: UNVERIFIED. The openrouter template stays unrendered until providers.openrouter (with the operator's own key) exists in models.json; the secret guard will not write a key."
+emit     = "Pi subagent definitions; OpenAI uses fighter.md for one file and ranger.md for multiple files. With --leader, also merge session defaults into settings.json."
+note     = "OpenAI is checked through Pi's native catalog. The Ollama and OpenRouter templates keep their custom models.json checks. Export does not write credentials."
 
 [[cell]]
 artifact = "agents"
@@ -319,6 +337,14 @@ strategy = "GENERATE"
 target   = "C:/Users/user/.gemini/GEMINI.md"
 emit     = "instruction document as a marker block"
 note     = "gemini CLI is not installed on this machine, so nothing here can be live-verified. UNVERIFIED."
+
+[[cell]]
+artifact = "agents"
+harness  = "agy"
+strategy = "GENERATE"
+target   = "C:/Users/user/.gemini/config/agents"
+emit     = "harness-dispatcher.md, harness-ranger.md, harness-oracle.md, harness-doer.md; exact model IDs in agy --model launch routes"
+note     = "Live model inventory and CLI role probes confirmed. AgY custom-agent frontmatter accepts model tiers only; native child roles are tier-based, and exact Leader/Doer/Oracle routes use standalone CLI launches (Hydrogen medium / Carbon medium / Neon medium; Orchestrator Neon excluded)."
 
 [[cell]]
 artifact = "agents"
@@ -391,6 +417,21 @@ harness = "gemini"
 strategy = "SKIP"
 reason = "No Gemini MCP adapter is implemented in this harness; this is not a claim about Gemini's native capabilities."
 
+[[cell]]
+artifact = "mcp"
+harness  = "agy"
+strategy = "GENERATE"
+target   = "C:/Users/user/.gemini/config/mcp_config.json"
+emit     = "mcpServers with command/args/env or serverUrl"
+note     = "Antigravity remote HTTP entries use serverUrl; unrelated entries are preserved."
+
+[[cell]]
+artifact = "permissions"
+harness  = "agy"
+strategy = "GENERATE"
+target   = "C:/Users/user/.gemini/antigravity-cli/settings.json"
+emit     = "merge declared allow/ask/deny lists while preserving other settings and existing rules"
+
 # ---------------------------------------------------------------- skills
 
 [[cell]]
@@ -424,6 +465,14 @@ strategy = "GENERATE"
 transport = "copy"
 target = "C:/Users/user/.pi/skills"
 note = "Canonical ~/.skills; selected additive package export."
+
+[[cell]]
+artifact = "skills"
+harness  = "agy"
+strategy = "GENERATE"
+transport = "copy"
+target   = "C:/Users/user/.gemini/config/skills"
+note     = "Antigravity global CLI/App skill path; canonical ~/.skills packages are copied additively."
 
 [[cell]]
 artifact = "skills"

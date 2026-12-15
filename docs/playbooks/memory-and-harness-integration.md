@@ -1,5 +1,27 @@
 # Memory and harness integration
 
+## Adapter and harness improvement evidence (2026-12-13)
+
+The `rl_harness_proxy` adapter workflow supplies verified trajectories and
+per-bucket parity measurements as possible evidence for RSI. Its operator
+procedure in `rl_harness_proxy/README.md` records a failure, candidate,
+verifier controls, frozen evaluation, matched incumbent, costs and disposition.
+Treat weight updates, harness changes and changes to the improvement process
+as distinct candidates; measure their combination separately. Check skill
+activation separately from downstream effect and retain rejected candidates.
+
+Proxy parity currently measures agreement with oracle outcomes and tool
+validity, including agreement on a failed outcome. It is not a direct success
+rate or proof of calibrated verification or transfer. Its automatic threshold
+is distinct from this harness runner's R14-R16 gates and separate acceptance.
+the proxy rejects non-finite and out-of-range parity scores before changing an
+adapter pointer, but this validity check does not establish verifier quality.
+Do not treat one as satisfying the other. Before drawing a transfer conclusion,
+freeze and record artifact, model, harness, verifier and split identities, and
+compare on independent tasks under matched conditions. Report missing evidence
+as NOT TESTED. This section documents a cross-project procedure; it does not
+change either runner's existing promotion contract.
+
 CURRENT 2026-11-21: R22 and R43-R48 consolidate remote harness sync in one `sync-to-remote.ps1` entry point. It targets Claude and Codex by default, with `-Harness` selecting either or both. Claude keeps its selected instructions and runtime dependencies. The global route-instructions hook lives under `~/.claude/hooks` and is merged into Claude's `UserPromptSubmit` settings without replacing other settings; it reads `instructions.md` from `CLAUDE_PROJECT_DIR` and emits no context when that file is absent. Codex receives global `AGENTS.md`, its `.tessl/RULES.md` import, and all selected native skill packages under `~/.agents/skills`. The both-harness sync completed on `root@192.168.3.17`; readback passed for Claude and all 29 Codex skill packages. Remote Codex `AGENTS.md` and `.tessl/RULES.md` hashes match their local sources, and the existing Codex config and auth files remain present. The no-write preview for R34-R42 selected the context-assembly fragment at order 55 in all seven local client views. The attempted local Codex and Claude instruction exports stopped at baseline transfer because current target digests differ from their prior RuleStore owners; no local client file changed. The earlier remote sync delivered `/root/.rules/055-context-assembly.md`, whose hash matched locally. The superseded Claude-only SSH contract is preserved in [the dated history](history/memory-and-harness-integration-2026-11-21.md); the superseded 2026-11-19 status summary is preserved in [the earlier dated history](history/memory-and-harness-integration-2026-11-19.md).
 
 HISTORICAL STATUS: 2026-10-25 implementation and service-health details are preserved in [the dated archive](history/memory-and-harness-integration-2026-10-25.md).

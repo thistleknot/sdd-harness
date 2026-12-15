@@ -1,5 +1,13 @@
 # Instruction publication contract
 
+**CURRENT · 2026-12-11:** The operator selected `~/.harness/AGENTS.md` as
+the shared prompt for Claude, Codex, OpenCode, and Pi. Their instruction export
+uses this single source and native formats, preserving unrelated client content
+and retaining backup, drift, and readback checks. Other clients and optional
+plugin exports retain their explicitly scoped `.rules` sources. Earlier
+fragment-only ownership is preserved below as the prior design and remains
+applicable to those other clients and plugin exports.
+
 **Status:** Current design contract for Kanban feature 15. T2 settled source ownership and audiences; T4 adds the adapter execution contract; T5 owns fresh-client acceptance.
 
 **Authority:** Project requirements #5–#14 in `.specs/reqs/requirements.db`; the current decision and its evidence are recorded in `.specs/reqs/interpretations.md`. The attempted global Specs decisions #63–#64 were not returned by a later query and are not treated as persisted records.

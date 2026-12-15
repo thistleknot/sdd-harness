@@ -71,6 +71,7 @@ Source: <path or "this session, YYYY-MM-DD">
 ## Layer 1 — parallel
 - [DONE] T1 Parse the config before the socket opens
   _Files:_ src/config.py
+  _Symbols:_ load_config (internal), DEFAULT_PORT (constant, internal)
   _Verify:_ pytest tests/test_config.py -q
   _Lessons:_ the loader was already in cli.py — extended it instead of adding one.
 
@@ -134,9 +135,13 @@ provider or model never touches it. The main session stays on whatever the opera
 | Stage | Role | Writes | Why |
 |---|---|---|---|
 | Ledger authorship | the **oracle** agent | `playbook.md` only | Widest view, sees the campaign whole — including where the layer boundaries fall. Never code. |
-| Per-task subplan | the **Leader** (this session) | `.playbook/T<n>.subplan.md` only | Turns large external scope into a small contract: signatures + docstrings. |
+| Per-task subplan | the **oracle** agent (Consult mode), only where Ranger decides the plan is non-trivial | `.playbook/T<n>.subplan.md` only | Specs the task end to end (files, signatures, docstring intent, edit order, acceptance, verify) so the editor one- or two-shots it. The Ranger reviews it and may skip the Oracle only for a one-sentence plan. |
 | Implementation | a **doer** agent (a Fighter) | source + `_Lessons:` | Executes a subplan that is already decided; it does not need to re-derive judgment. |
-| Unstick | the Leader, then the **oracle** | subplan, then the ledger | Re-enters on `[BLOCKED]` and *only* then. |
+| Unstick | Ranger, then the **oracle** | subplan, then the ledger | Re-enters on `[BLOCKED]` and *only* then. |
+
+The main session is the **Dispatcher**: it holds the ledger, dispatches each task, runs verify and counts
+failures. **Ranger** is a dispatched agent that decomposes the objective and takes tier-2 failures;
+the Dispatcher escalates to it on the triggers in `rules/orchestration.md`, never on a feeling.
 
 The point of the split is that a Fighter never makes an architectural call and the Oracle
 never burns context on a `pytest` loop (CLAUDE.md 9).
@@ -150,10 +155,11 @@ only they can make. Say it once; do not ask twice.
    and reads its declared type.
 2. Flip what it is about to dispatch to `[WIP]`: **all** the `[OPEN]` tasks if the layer
    is parallel, **one** if it is sequential.
-3. **Subplan (the Leader).** For each task the Leader writes `.playbook/T<n>.subplan.md`
+3. **Subplan (the Oracle).** For each task the Oracle writes `.playbook/T<n>.subplan.md`
    from the task line, its `_Files:` and its `_Verify:`: what to change in each file, in
    what order, as signatures and docstrings, and what "done" looks like. It touches no
-   source bodies, and it is small by construction (a contract).
+   source bodies. It is complete enough that the editor designs nothing; attempt 1 then
+   measures the plan's quality.
 4. **Implement (a doer).** A *fresh* `doer` subagent. Its brief is the subplan path and
    nothing else — not the playbook, not the sibling tasks, not this session's context.
    That absence IS the feature.
@@ -174,17 +180,22 @@ entire handoff, and if it is not enough, the task was scoped too big. **Never** 
 task from the next layer because the current one is still waiting — that is the barrier,
 and skipping it is how a sequential dependency gets discovered at merge time.
 
-## Failure — stuck goes up the party, one shot each
+## Failure — each task climbs the task ladder
 
-A Fighter stuck asks the Leader. The Leader stuck asks the Oracle. The Oracle replans.
-Nobody gets two tries at the same wall (the Leader's one clarification is
-`leader_attempts` in tiers.toml), and nobody skips a step.
+Each task climbs the ladder in `rules/orchestration.md` on its own count of failed
+verifies, up to five attempts then a replan. Single-file: doer, doer, Ranger, Oracle,
+doer, Oracle replan. Multi-file: Ranger, Ranger, Ranger, Oracle, Ranger, Oracle replan.
+Nobody skips a rung. A multi-file task is implemented in Ranger's context, not by a
+dispatched doer.
 
-| Role | Gets one shot at | On failure | Writes |
-|---|---|---|---|
-| **doer** | implementing the subplan | `[BLOCKED]` + evidence → the Leader | source, `_Blocked:` |
-| **Leader** | one clarification of the subplan around the blocker | `[BLOCKED]` + evidence → the oracle | subplan, `_Blocked:` |
-| **oracle** | replanning the task — including moving it to another layer | the Leader decides and logs the basis | `playbook.md` |
+| Step | Role (single-file / multi-file) | Gets one shot at | On failure | Writes |
+|---|---|---|---|---|
+| 1 | **doer** (low) / Ranger | implementing the Oracle's subplan | `[BLOCKED]` + evidence → step 2 | source, `_Blocked:` |
+| 2 | **doer** (fresh, starts from the failing line) / Ranger | the same subplan | `[BLOCKED]` + evidence → Ranger | source, `_Blocked:` |
+| 3 | **Ranger** (tier 2 support) | repairing the contract and implementing | `[BLOCKED]` + evidence → the oracle | subplan, source, `_Blocked:` |
+| 4 | **oracle** (tier 3 support) | attributing the fault and returning a revised subplan | the last attempt tries it | subplan |
+| 5 | **doer** (fresh) / Ranger | implementing the revised subplan; the last attempt | `[BLOCKED]` + evidence → the oracle | source, `_Blocked:` |
+| 6 | **oracle** | replanning the task — including moving it to another layer; not an attempt | Ranger decides and logs the basis | `playbook.md` |
 
 **Escalation carries evidence, not a verdict.** A role that gets stuck appends a
 `_Blocked:` line under the task before it hands up — what it tried, the exact failing
@@ -196,7 +207,7 @@ output, and what it thinks the real obstacle is:
   _Blocked: doer_ — subplan step 3 says patch `_connect`, but `_connect` is
     generated by the codegen in build.py; the edit is overwritten on every build.
     `pytest tests/test_net.py -q` → 2 failed, AssertionError: retries=0
-  _Blocked: leader_ — cannot clarify around this at subplan scope. The task assumes
+  _Blocked: ranger_ — cannot clarify around this at subplan scope. The task assumes
     net.py is hand-written. That assumption belongs to the ledger, not the subplan.
 ```
 
@@ -209,10 +220,11 @@ A common Oracle verdict is that the layering was wrong: a task placed in a paral
 turned out to read a sibling's output. The fix is to move that task into a sequential
 layer, not to serialise the whole campaign.
 
-After the Oracle replans, the task re-enters at the bottom of its layer: fresh subplan,
-fresh doer. If it blocks a second time after the Oracle's replan, the Leader decides and
-logs the basis — the Oracle augments a plan at most twice per task
-(`rules/orchestration.md`), and the operator is asked only for the standing stops.
+After the step-6 replan, the tasks it produces re-enter at the bottom of their layer:
+fresh subplan, fresh doer. They inherit the used Oracle count, so one that fails to
+step 4 goes to Ranger's decision, not a third Oracle call. The Oracle augments a
+plan at most twice per task (`rules/orchestration.md`), and the operator is asked only
+for the standing stops.
 
 ## When NOT to use this
 

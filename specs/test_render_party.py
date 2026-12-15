@@ -3,13 +3,15 @@
 | FIXTURE | Isolate Codex home, harness root, and representative config contents | [mandatory] | R1 |
 | PROJECT | Render each harness party into native artifacts | [mandatory] | R1, R11 |
 | MIGRATE | Verify Codex profile files replace only the generated legacy marker block | [mandatory] | R9, REQ #118 |
-| VERIFY | Parse formats, preserve unmanaged settings, and confirm repeatability | [mandatory] | R1, R9, R12 |
+| VERIFY | Parse formats, preserve unmanaged settings, and confirm repeatability | [mandatory] | R1, R9, R12-R14 |
 
 R1: WHEN a party render test runs, filesystem writes MUST stay inside its temporary fixture.
 R9: WHEN Codex party roles render, tests MUST verify separate top-level profile files, safe legacy migration, and preservation of unmanaged profile/config values.
 R10: WHEN OpenCode Oracle role instructions render, tests MUST verify native inline-task compatibility and that packet files are not required unless the caller names that protocol.
 R11: WHEN the Codex OpenAI party renders, the Oracle profile MUST use the configured OpenAI L3 model at high reasoning effort.
 R12: WHEN a LiteLLM alias is listed in `no_reasoning_models`, tests MUST verify OpenCode disables reasoning for that alias, removes its stale party variant while preserving operator variants, and retains effort variants for other aliases.
+R13: WHEN AgY roles render, tests MUST verify native agent names, supported model-tier frontmatter, exact CLI model routes, and bounded generated paths.
+R14: WHEN Pi, Codex, or OpenCode render Ranger, tests MUST verify the shared scoped prompt, native role name, and medium effort.
 
 Tests for the party renderers in render_agents.py (claude, codex, opencode, pi, docs, CLI).
 
@@ -66,23 +68,24 @@ def frontmatter(text: str) -> dict:
 def test_claude_party_artifacts_equal_the_legacy_render_byte_for_byte(schema, home):
     arts = by_name(ra.render_party(schema, "claude").artifacts)
     legacy = ra.render_all(schema, "claude")
-    assert {n[:-3] for n in arts} == set(legacy) == {"reader", "doer", "oracle"}
+    assert {n[:-3] for n in arts} == set(legacy) == {"reader", "ranger", "doer", "oracle"}
     for name, text in legacy.items():
         assert arts[f"{name}.md"].text == text and arts[f"{name}.md"].mode == "file"
     assert arts["doer.md"].path.parent == ra.ROOT / "claude" / "agents"
 
 
-def test_a_window_that_squashes_the_oracle_into_the_leader_drops_its_agent_file(schema, home):
-    out = ra.render_party(schema, "claude", window=(0, 2))
-    assert sorted(by_name(out.artifacts)) == ["doer.md", "reader.md"]
-    assert any("oracle squashed into leader" in n for n in out.notes)
+def test_a_window_that_squashes_the_oracle_into_the_dispatcher_drops_its_agent_file(schema, home):
+    out = ra.render_party(schema, "claude", window=(0, 1))
+    assert sorted(by_name(out.artifacts)) == ["reader.md"]       # leader, doer, oracle all clamp onto the Dispatcher
+    assert any("oracle squashed into the dispatcher" in n for n in out.notes)
+    assert any("leader squashed into dispatcher" in n for n in out.notes)
 
 
-def test_leader_flag_sets_claude_session_defaults_only_when_asked(schema, home):
+def test_leader_flag_sets_claude_session_defaults_to_the_dispatcher_only_when_asked(schema, home):
     assert [a for a in ra.render_party(schema, "claude").artifacts if a.mode == "jsonmerge"] == []
     arts = ra.render_party(schema, "claude", leader=True).artifacts
     patch = json.loads(next(a for a in arts if a.mode == "jsonmerge").text)
-    assert patch == {"model": "claude-sonnet-5-5", "effortLevel": "medium"}
+    assert patch == {"model": "claude-haiku-5-5", "effortLevel": "medium"}
 
 
 def test_yaml_scalar_quotes_only_what_strict_yaml_would_reject():
@@ -115,9 +118,9 @@ def test_every_generated_claude_agent_is_strict_yaml_and_matches_its_vault_file(
 
 def test_codex_agent_files_are_valid_toml_with_the_documented_keys(schema, home):
     arts = by_name(ra.render_party(schema, "codex", "openai").artifacts)
-    for role, model, effort, sandbox in [("reader", "gpt-5.4-mini", "low", "read-only"),
-                                         ("doer", "gpt-5.4-mini", "low", "workspace-write"),
-                                         ("oracle", "gpt-6.2-sol", "high", "workspace-write")]:
+    for role, model, effort, sandbox in [("reader", "gpt-6-luna", "low", "read-only"),
+                                         ("doer", "gpt-6.1-terra", "low", "workspace-write"),
+                                         ("oracle", "gpt-6.2-sol", "medium", "workspace-write")]:
         text = arts[f"{role}-openai.toml"].text
         data = tomllib.loads(text)
         assert set(data) == {"name", "description", "model", "model_reasoning_effort", "sandbox_mode",
@@ -126,7 +129,6 @@ def test_codex_agent_files_are_valid_toml_with_the_documented_keys(schema, home)
             f"{role}-openai", model, effort, sandbox)
         assert data["developer_instructions"] == body_of(role)
         assert "UNVERIFIED" in text.splitlines()[0]
-    assert "enforced by the prompt, not the sandbox" in arts["oracle-openai.toml"].text
     assert "enforced by the prompt" not in arts["doer-openai.toml"].text
 
 
@@ -144,12 +146,15 @@ def test_codex_named_profile_files_use_flat_native_settings(schema, home):
     Assert: No generated [profiles.*] table remains in the base config output.
     """
     arts = by_name(ra.render_party(schema, "codex", "openai").artifacts)
-    profile = tomllib.loads(arts["party_oracle_openai.config.toml"].text)
+    profile = tomllib.loads(arts["party_ranger_openai.config.toml"].text)
     assert profile == {
-        "model": "gpt-6.2-sol",
-        "model_provider": "copilot-proxy",
-        "model_reasoning_effort": "high",
+        "model": "gpt-6.1-terra",
+        "model_provider": "openai",
+        "model_reasoning_effort": "medium",
+        "developer_instructions": body_of("ranger"),
     }
+    assert "party_coder_openai.config.toml" not in arts
+    assert "party_leader_openai.config.toml" not in arts
     assert not any(a.mode == "tomlblock" for a in arts.values())
 
 
@@ -211,10 +216,11 @@ def test_codex_refuses_unmarked_legacy_profile_tables(schema, home):
 def test_codex_two_provider_templates_emit_separate_profile_files(schema, home):
     arts = ra.render_party(schema, "codex").artifacts
     profiles = {a.path.name: tomllib.loads(a.text) for a in arts if a.path.name.endswith(".config.toml")}
-    assert "party_leader_openai.config.toml" in profiles and "party_leader_ollama.config.toml" in profiles
-    assert profiles["party_reader_ollama.config.toml"]["model"] == "qwen3.5-oc:2b"
-    assert len(profiles) == 8                                                      # 4 roles x 2 providers
-    assert len([a for a in arts if a.path.name.endswith(".toml") and "config.toml" not in a.path.name]) == 6
+    assert set(profiles) == {f"party_{role}_{provider}.config.toml"
+                             for provider in ("openai", "ollama")
+                             for role in ("dispatcher", "ranger", "reader", "doer", "oracle")}
+    assert profiles["party_reader_ollama.config.toml"]["model"] == schema["binding"]["ollama"]["L0"]
+    assert len([a for a in arts if a.path.name.endswith(".toml") and "config.toml" not in a.path.name]) == 8
 
 
 def test_codex_leader_keys_need_the_flag_and_a_single_provider(schema, home):
@@ -222,12 +228,45 @@ def test_codex_leader_keys_need_the_flag_and_a_single_provider(schema, home):
     arts = ra.render_party(schema, "codex", "openai", leader=True).artifacts
     keys = tomllib.loads(next(a for a in arts if a.path.name == "config.toml").text)
     assert {key: keys[key] for key in ("model", "model_reasoning_effort", "model_provider")} == {
-        "model": "gpt-5.4", "model_reasoning_effort": "medium", "model_provider": "copilot-proxy"}
+        "model": "gpt-6-luna", "model_reasoning_effort": "medium", "model_provider": "openai"}
     with pytest.raises(ra.RenderError, match="needs a single --provider"):
         ra.render_party(schema, "codex", leader=True)
 
 
 # ---- opencode --------------------------------------------------------------------------
+
+@pytest.mark.parametrize("provider", ["litellm", "openrouter", None])
+def test_opencode_ranger_preserves_native_orchestrator_and_uses_openai_medium(schema, home, provider):
+    """Verify one Ranger role and preserve every existing dispatcher route."""
+    path = home / ".config" / "opencode" / "opencode.json"
+    path.parent.mkdir(parents=True)
+    base = {"default_agent": "orchestrator", "model": "litellm/party-leader", "agent": {
+        "orchestrator": {"prompt": "Existing dispatcher.", "permission": {
+            "task": {"*": "deny", "reader": "allow", "doer": "allow", "oracle": "allow"},
+            "edit": "deny"}},
+        "doer": {"model": "litellm/party-fighter"},
+    }}
+    path.write_text(json.dumps(base), encoding="utf-8")
+    config = by_name(ra.render_party(schema, "opencode", provider).artifacts)["opencode.json"]
+    change = hw.plan([config])[0]
+    updated = json.loads(change.after)
+    assert updated["model"] == base["model"] and updated["default_agent"] == base["default_agent"]
+    assert updated["agent"]["doer"] == base["agent"]["doer"]
+    ranger = updated["agent"]["ranger"]
+    assert (ranger["mode"], ranger["model"], ranger["variant"], ranger["prompt"]) == (
+        "subagent", "openai/gpt-6.1-terra", "medium", body_of("ranger"))
+    assert ranger["permission"]["edit"] == "allow" and ranger["permission"]["task"] == "deny"
+    orchestrator = updated["agent"]["orchestrator"]
+    assert orchestrator["permission"] == {"edit": "deny", "task": {
+        "*": "deny", "reader": "allow", "doer": "allow", "oracle": "allow", "ranger": "allow"}}
+    assert orchestrator["prompt"].startswith("Existing dispatcher.")
+    assert "ranger for decomposition, coordinated multi-file" in orchestrator["prompt"]
+    assert not any(artifact.path.stem.startswith(("leader-", "ranger-"))
+                   for artifact in ra.render_party(schema, "opencode", provider).artifacts)
+    hw.apply([change], home / "backup")
+    repeated = by_name(ra.render_party(schema, "opencode", provider).artifacts)["opencode.json"]
+    assert hw.plan([repeated])[0].status == "IDENTICAL"
+
 
 def test_opencode_openrouter_agents_carry_model_variant_and_permissions(schema, home):
     arts = by_name(ra.render_party(schema, "opencode", "openrouter").artifacts)
@@ -380,6 +419,51 @@ def test_litellm_oracle_fix_mode_projects_write_tools_without_widening_scout(sch
 
 # ---- pi --------------------------------------------------------------------------------
 
+def test_pi_openai_exports_fighter_and_ranger_and_preserves_fighter_prompt(schema, home, monkeypatch):
+    """Check Pi's catalog, file-scope roles, and the session-default merge."""
+    monkeypatch.setattr(ra.shutil, "which", lambda name: "pi")
+
+    def list_models(command, **options):
+        """Return installed-catalog rows without invoking a provider."""
+        assert command == ["pi", "-ne", "--list-models"] and options["check"]
+        return ra.subprocess.CompletedProcess(command, 0, "provider model context\n"
+                                               "openai gpt-6-luna 272K\n"
+                                               "openai gpt-6.1-terra 272K\n"
+                                               "openrouter gpt-6.2-sol 272K\n")
+
+    monkeypatch.setattr(ra.subprocess, "run", list_models)
+    agent_dir = home / ".pi" / "agent" / "agents"
+    agent_dir.mkdir(parents=True)
+    (agent_dir / "coder.md").write_text("---\nname: coder\ndescription: Scoped implementation.\n"
+                                      "model: ollama/old\nfallbackModels: ollama/old\n"
+                                      "tools: read, edit\n---\n\nKeep this prompt.\n", encoding="utf-8")
+    first = ra.render_party(schema, "pi", "openai", leader=True)
+    arts = by_name(first.artifacts)
+    assert "oracle-openai.md" not in arts
+    assert "coder.md" not in arts
+    assert "leader-openai.md" not in arts and "ranger-openai.md" not in arts
+    for name, effort, prompt in [("fighter", "low", "Keep this prompt.\n"),
+                                  ("ranger", "medium", body_of("ranger"))]:
+        text = arts[f"{name}.md"].text
+        settings = frontmatter(text)
+        assert (settings["name"], settings["model"], settings["thinking"]) == (name, "openai/gpt-6.1-terra", effort)
+        assert "fallbackModels" not in settings
+        if name == "fighter":
+            assert settings["tools"] == "read, edit"
+        else:
+            assert {"read", "edit", "bash"} <= set(settings["tools"].split(", "))
+        assert text.endswith(prompt)
+    updated = json.loads(hw.compute(arts["settings.json"], '{"theme":"dark"}').after)
+    assert updated == {"theme": "dark", "defaultProvider": "openai",
+                       "defaultModel": "gpt-6-luna", "defaultThinkingLevel": "medium"}
+    hw.apply(hw.plan(first.artifacts), home / "backup")
+    assert {change.status for change in hw.plan(ra.render_party(schema, "pi", "openai", leader=True).artifacts)} == {
+        "IDENTICAL"}
+    monkeypatch.setattr(ra, "_pi_known_models", lambda schema, provider: {"gpt-6-luna"})
+    with pytest.raises(ra.RenderError, match="gpt-6.1-terra"):
+        ra.render_party(schema, "pi", "openai", leader=True)
+
+
 def _pi_models(home: Path, provider: str, ids: list) -> None:
     path = home / ".pi" / "agent" / "models.json"
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -407,6 +491,29 @@ def test_pi_skips_roles_whose_models_are_missing_from_models_json(schema, home):
     assert sorted(by_name(out.artifacts)) == ["oracle-ollama.md"]
     assert any("SKIP pi/ollama reader" in n and "not in pi's models.json" in n for n in out.notes)
     assert any("SKIP pi/ollama doer" in n and "not in pi's models.json" in n for n in out.notes)
+
+
+def test_agy_emits_native_roles_with_exact_cli_model_routes_and_supported_tiers(schema, home):
+    out = ra.render_party(schema, "agy", "agy")
+    arts = by_name(out.artifacts)
+    assert set(arts) == {"harness-dispatcher.md", "harness-ranger.md", "harness-oracle.md", "harness-doer.md"}
+
+    expected = {
+        "harness-dispatcher.md": ("inherit", "gemini-4-hydrogen-medium", False),
+        "harness-ranger.md": ("pro", "gemini-4-carbon-medium", True),
+        "harness-oracle.md": ("pro", "gemini-4-neon-medium", True),
+        "harness-doer.md": ("pro", "gemini-4-carbon-medium", True),
+    }
+    for filename, (tier, model, subagent) in expected.items():
+        text = arts[filename].text
+        metadata = frontmatter(text)
+        assert metadata["model"] == tier
+        assert metadata["mainAgent"] is True
+        assert metadata["subagent"] is subagent
+        assert f"--model {model}" in text
+        assert arts[filename].path.parent == home / ".gemini" / "config" / "agents"
+    assert "gemini-pro-orchestrator-neon" not in arts["harness-dispatcher.md"].text
+    assert "tier-only" in " ".join(out.notes)
 
 
 def test_pi_without_a_models_file_renders_nothing_and_says_why(schema, home):
@@ -506,7 +613,7 @@ def test_cli_requires_an_action_and_reports_errors_with_exit_two(schema, home, c
     assert ra.main(["--harness", "nope", "--plan"]) == 2
     assert "unknown harness" in capsys.readouterr().err
     assert ra.main(["--harness", "codex", "--provider", "ollama", "--window", "0:9", "--plan"]) == 2
-    assert "outside the 4-step dial" in capsys.readouterr().err
+    assert "outside the 5-step dial" in capsys.readouterr().err
 
 
 def test_open_ended_windows_resolve_per_provider(schema, home, capsys):

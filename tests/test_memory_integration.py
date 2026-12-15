@@ -226,3 +226,49 @@ def test_git_worktree_identity_is_common_but_equal_repo_names_are_not(tmp_path):
     worktree = tmp_path/'branch'
     subprocess.run(['git','-C',str(repo),'worktree','add','-b','fixture-branch',str(worktree)],check=True,capture_output=True)
     assert cs.project_identity(str(repo)) == cs.project_identity(str(worktree))
+
+
+def _write_transcript(path, records):
+    path.write_text("\n".join(json.dumps(r) for r in records), encoding="utf-8")
+
+
+def test_handoff_objective_lists_recent_operator_turns_including_queued_ones(tmp_path):
+    """Spec: operator 2026-12-01, "role-based model routing? Why is the topic that when we're talking about graph".
+
+    The old rule printed the FIRST turn as the objective and the last as the latest focus, so a session that opened on one topic
+    and spent most of its time on another was labelled by its opening. It also read only `user` records, so messages the operator
+    typed while a turn was running (recorded as `queue-operation`) never reached the handoff.
+    """
+    def user(text):
+        return {"type": "user", "message": {"content": text}}
+
+    path = tmp_path / "t.jsonl"
+    _write_transcript(path, [
+        user("Original request: change which models we use for each role"),
+        user("Resume the auto-ontology evaluation from the other session"),
+        {"type": "user", "message": {"content": [{"type": "tool_result", "content": "x"}]}},         # the harness replying, not the operator
+        {"type": "queue-operation", "operation": "enqueue", "content": "Mark the embedding update as a todo for another time"},
+        {"type": "queue-operation", "operation": "dequeue"},
+        user("Mark the embedding update as a todo for another time"),                              # the same message once delivered
+        {"type": "queue-operation", "operation": "enqueue", "content": "2"},                        # too short to carry intent
+        user("Why is the topic that when we are talking about graph"),
+    ])
+    lines = session_handoff.derive_objective(str(path)).splitlines()
+    assert lines[0].startswith("Operator turns, newest first")
+    assert lines[1:] == ["1. Why is the topic that when we are talking about graph",
+                         "2. Mark the embedding update as a todo for another time",
+                         "3. Resume the auto-ontology evaluation from the other session",
+                         "4. Original request: change which models we use for each role"]
+
+
+def test_handoff_objective_caps_recent_turns_and_keeps_how_the_session_opened(tmp_path):
+    path = tmp_path / "t.jsonl"
+    texts = ["Opening request about model routing"] + ["Follow-up number %d about the graph %s" % (i, "x" * 300) for i in range(1, 9)]
+    _write_transcript(path, [{"type": "user", "message": {"content": t}} for t in texts])
+    lines = session_handoff.derive_objective(str(path)).splitlines()
+    assert len(lines) == 1 + 6 + 1                                                     # header, six newest turns, how it opened
+    assert lines[1].startswith("1. Follow-up number 8 about the graph") and lines[6].startswith("6. Follow-up number 3 about the graph")
+    assert all(len(line) <= 210 for line in lines[1:7])                                # each turn is cut, not dumped whole
+    assert "Follow-up number 2 " not in "\n".join(lines)
+    assert lines[-1] == "Opened with: Opening request about model routing"
+    assert session_handoff.derive_objective(str(tmp_path / "missing.jsonl")) == ""

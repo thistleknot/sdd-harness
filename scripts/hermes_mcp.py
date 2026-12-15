@@ -139,18 +139,18 @@ def project_party(party: dict) -> dict:
     """Apply the canonical role models through Hermes' native config API.
 
     Args:
-        party: Provider name, OpenAI-compatible endpoint, and four resolved role model IDs.
+        party: Provider name, OpenAI-compatible endpoint, and five resolved role model IDs.
 
     Returns:
         Configured default/delegation model names, aliases, changed state, and snapshot ID.
 
     Require: Role models are resolved from the canonical party binding before this call.
-    Guarantee: Leader becomes the main default, Fighter the default child route, and all roles are selectable.
+    Guarantee: Dispatcher becomes the main default, Fighter the default child route, and all roles are selectable.
     Maintain: Existing credentials and every unowned Hermes setting survive; repeat calls are byte-stable.
     Assert: Hermes' native save API accepts the full proposal and readback matches its owned fields.
     Failure modes: Invalid inputs, snapshots, native saves, or readback raise without returning success.
     """
-    expected_roles = {"leader", "fighter", "scout", "oracle"}
+    expected_roles = {"dispatcher", "leader", "fighter", "scout", "oracle"}
     provider = party.get("provider")
     base_url = party.get("base_url")
     models = party.get("models")
@@ -159,7 +159,7 @@ def project_party(party: dict) -> dict:
             or parsed.scheme not in {"http", "https"} or not parsed.netloc
             or not isinstance(models, dict) or set(models) != expected_roles
             or any(not isinstance(model, str) or not model.strip() for model in models.values())):
-        raise ValueError("Hermes party projection requires a provider, HTTP endpoint, and four non-empty role model IDs")
+        raise ValueError("Hermes party projection requires a provider, HTTP endpoint, and five non-empty role model IDs")
 
     current = load_config()
     proposed = copy.deepcopy(current)
@@ -175,14 +175,14 @@ def project_party(party: dict) -> dict:
 
     custom_provider = f"custom:{provider}"
     provider_config.update({"api": base_url, "transport": "chat_completions"})
-    model.update({"provider": custom_provider, "default": models["leader"]})
+    model.update({"provider": custom_provider, "default": models["dispatcher"]})
     for role in sorted(expected_roles):
         aliases[role] = {"model": models[role], "provider": custom_provider}
     delegation.update({"provider": custom_provider, "model": models["fighter"],
                        "base_url": base_url, "api_mode": "chat_completions"})
 
     if proposed == current:
-        return {"default_model": models["leader"], "delegation_model": models["fighter"],
+        return {"default_model": models["dispatcher"], "delegation_model": models["fighter"],
                 "aliases": sorted(expected_roles), "changed": False, "snapshot": None}
 
     snapshot = _verified_snapshot("party")
@@ -190,7 +190,7 @@ def project_party(party: dict) -> dict:
     observed = load_config()
     if (observed.get("providers", {}).get(provider) != provider_config
             or observed.get("model", {}).get("provider") != custom_provider
-            or observed.get("model", {}).get("default") != models["leader"]
+            or observed.get("model", {}).get("default") != models["dispatcher"]
             or any(observed.get("model_aliases", {}).get(role) != aliases[role] for role in expected_roles)
             or any(observed.get("delegation", {}).get(key) != delegation[key]
                    for key in ("provider", "model", "base_url", "api_mode"))):
@@ -213,7 +213,7 @@ def project_party(party: dict) -> dict:
         after_section = observed.get(section, {})
         if any(after_section.get(key) != value for key, value in before_section.items() if key not in owned):
             raise RuntimeError(f"Hermes changed unowned {section} settings during party projection")
-    return {"default_model": models["leader"], "delegation_model": models["fighter"],
+    return {"default_model": models["dispatcher"], "delegation_model": models["fighter"],
             "aliases": sorted(expected_roles), "changed": True, "snapshot": snapshot}
 
 

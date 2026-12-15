@@ -9,7 +9,7 @@ Cross-harness plugin for Spec-Driven Development. One install, five agent surfac
 | **Claude Code** | `.claude-plugin/` + skills/ + hooks/ | Plugin registry + MCP |
 | **OpenCode** | `.opencode/plugins/sdd-harness.js` | Plugin array in opencode.json |
 | **Codex** | `.codex-plugin/plugin.json` + skills/ | Plugin directory |
-| **Pi** | `.pi/extensions/sdd-harness.ts` | Extension loader |
+| **Pi** | `~/.pi/agent/extensions/sdd-harness.ts` | Global extension factory |
 | **Kiro** | `.kiro/settings/mcp.json` + steering/ | MCP + steering files |
 
 ## Install
@@ -30,6 +30,8 @@ python ~/.harness/plugin/install.py --verify
 # Install for all regardless of detection
 python ~/.harness/plugin/install.py --all
 ```
+
+For Pi's OpenAI party, run `python ~/.harness/render_agents.py --harness pi --provider openai --leader --apply` and `python ~/.harness/plugin/install.py --target pi`. The global extension routes single-file implementation to `fighter` and coordinated multi-file implementation to `ranger`. Pi's separately installed retrieval and spec-gate extensions retain their tool integrations.
 
 ## What Gets Installed
 

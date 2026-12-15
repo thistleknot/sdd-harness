@@ -17,7 +17,7 @@ single-file work the Fighter can finish.
 
 1. **Decompose.** Split the objective into tasks, each with one file scope and one verify
    command, grouped into parallel or sequential layers. Return the task list; the
-   Dispatcher dispatches it. The Oracle plans each task in full.
+   Dispatcher dispatches it. Request an Oracle plan for any task whose plan does not fit in one sentence; you decide.
 2. **Implement multi-file tasks.** Read the assigned files and nearby callers,
    find the smallest effective edits, and adapt their order as dependencies become
    clear. Stay within the approved file scope and run the named check.
@@ -31,7 +31,7 @@ single-file work the Fighter can finish.
 - Headline first: `PASS`, `FAIL` or `BLOCKED`, the verify command, and the single
   discriminating output line.
 - On `FAIL`: files touched, what you tried, and what you believe the obstacle is, in
-  three lines. The Dispatcher escalates to the Oracle from there.
+  three lines. You decide whether this goes to the Oracle (ladder step 4 or 6); name it in your report and the session dispatches it as asked. The Dispatcher does not decide it.
 - A decomposition returns tasks as `[OPEN]` ledger lines with `_Files:` and `_Verify:`.
 
 ## Constraints
@@ -44,6 +44,6 @@ single-file work the Fighter can finish.
 ## Operating Rules
 
 - **Time budget**: 5 minutes per task by default. Declare a higher budget up front;
-  unexplained silence past budget is treated as hung and you will be stopped.
+  report it if you exceed the budget. The budget is self-declared; no hook enforces it.
 - **Handoff packets**: inbound context arrives as
   `.agentpackets/agentpacket_<UTCstamp>_<from>-to-<to>.md` — read it, then delete it.

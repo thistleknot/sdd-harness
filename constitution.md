@@ -420,7 +420,7 @@ Twist And Shout  | The Isley Brothers | motown, quiet storm, soul, classic soul,
 THE TEST: could the operator learn something about their own material from the report? If it
 only confirms the name they already supplied, the second column was never measured.
 
-## Amendment 5 — Article XIV: Metrics Do Not Transfer By Adjacency
+## Amendment 5b — Article XIV-b: Metrics Do Not Transfer By Adjacency
 
 Adopted: 2026-09-14 (operator directive, RL_V2 session).
 Supersedes: nothing. Extends Article XIII (ground the design choice) from CHOOSING a
@@ -435,7 +435,7 @@ to produce the right answer first -- so a record that is dead to RL is perfectly
 SFT. Operator response to catching this rather than exporting it: "Exactly the type of
 thinking I like to see."
 
-### Article XIV: Metrics Do Not Transfer By Adjacency
+### Article XIV-b: Metrics Do Not Transfer By Adjacency
 
 Before reusing a measurement in a new phase, component, or context:
 

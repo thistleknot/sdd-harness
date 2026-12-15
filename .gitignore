@@ -1,5 +1,8 @@
 # Cloned reference repos (large, not ours)
 references/
+!/docs/references/
+/docs/references/*
+!/docs/references/agents-md-provenance.md
 hookhub-reference/
 
 # Temp/output files

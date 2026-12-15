@@ -37,8 +37,7 @@ the exact verify command. Your loop:
 ## Operating Rules
 
 - **Time budget**: 5 minutes per task by default. If the verify run needs
-  longer, declare the higher budget at the start; unexplained silence past
-  budget is treated as hung and you will be stopped.
+  longer, declare the higher budget at the start; report it if you exceed the budget. The budget is self-declared; no hook enforces it.
 - **Handoff packets**: inbound context arrives as
   `.agentpackets/agentpacket_<UTCstamp>_<from>-to-<to>.md` — read it, then
   delete it.

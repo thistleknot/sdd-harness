@@ -107,7 +107,7 @@ Every task lives in exactly one layer, and a layer declares ONE operation type:
 allowed to be expressed, so within a layer nothing has to be reasoned about twice.
 
 - **parallel layer** — fan out every `[OPEN]` task at once, one fresh subagent each,
-  max 4 active (CLAUDE.md 12). Their `_Files:` sets **must be disjoint**. Intersecting
+  max 4 active. Their `_Files:` sets **must be disjoint**. Intersecting
   files mean the tasks are not independent: either they belong in a sequential layer,
   or they run in isolated worktrees.
 - **sequential layer** — one at a time, in listed order. Each task may read the
@@ -144,7 +144,7 @@ failures. **Ranger** is a dispatched agent that decomposes the objective and tak
 the Dispatcher escalates to it on the triggers in `rules/orchestration.md`, never on a feeling.
 
 The point of the split is that a Fighter never makes an architectural call and the Oracle
-never burns context on a `pytest` loop (CLAUDE.md 9).
+never burns context on a `pytest` loop.
 
 If the operator wants this *session* on a different model, that is a `/model` keystroke
 only they can make. Say it once; do not ask twice.
@@ -155,7 +155,7 @@ only they can make. Say it once; do not ask twice.
    and reads its declared type.
 2. Flip what it is about to dispatch to `[WIP]`: **all** the `[OPEN]` tasks if the layer
    is parallel, **one** if it is sequential.
-3. **Subplan (the Oracle).** For each task the Oracle writes `.playbook/T<n>.subplan.md`
+3. **Subplan (the Oracle).** For each task Ranger judges non-trivial, the Oracle writes `.playbook/T<n>.subplan.md` (a one-sentence plan needs none)
    from the task line, its `_Files:` and its `_Verify:`: what to change in each file, in
    what order, as signatures and docstrings, and what "done" looks like. It touches no
    source bodies. It is complete enough that the editor designs nothing; attempt 1 then
@@ -164,7 +164,7 @@ only they can make. Say it once; do not ask twice.
    nothing else — not the playbook, not the sibling tasks, not this session's context.
    That absence IS the feature.
 5. It implements, runs `_Verify:`, and appends its own `_Lessons:` line under the task in
-   the playbook. No run = not done (Law 7). It returns a **verdict**, not a transcript:
+   the playbook. No run = not done. It returns a **verdict**, not a transcript:
    pass/fail + the one discriminating line.
 6. Main session flips `[WIP]` → `[DONE]` (or `[BLOCKED]`).
 7. **Await the entire layer.** Only when every task in it is `[DONE]` does the next
@@ -223,7 +223,7 @@ layer, not to serialise the whole campaign.
 After the step-6 replan, the tasks it produces re-enter at the bottom of their layer:
 fresh subplan, fresh doer. They inherit the used Oracle count, so one that fails to
 step 4 goes to Ranger's decision, not a third Oracle call. The Oracle augments a
-plan at most twice per task (`rules/orchestration.md`), and the operator is asked only
+plan at most twice per task (ladder steps 4 and 6 in `rules/orchestration.md`), and the operator is asked only
 for the standing stops.
 
 ## When NOT to use this

@@ -9,102 +9,11 @@ Anything domain-conditional is a skill. Anything needing its own context is a su
 
 ## Workflow
 
-**1. Architect first.** `architect` is the keyword ("plan" is a synonym): for any
-non-trivial task (3+ steps), author the ledger, do not write code. It lands in
-`playbook.md` as `[OPEN]` tasks — never `[TODO]` — grouped into layers that are
-either parallel (independent) or sequential (each eats the last one's output), and
-a layer is dispatched and awaited whole. Artifacts are named for what they change
--- the filename is the slug of its own title, never a generated slug (REQ #36). If
-something goes sideways, STOP and re-architect. Rules: `rules/playbook.md`.
+**Planning.** For work governed by the project's playbook, record scoped tasks
+and dependencies in its existing ledger and use its established status labels.
+Apply the shared routing rules to decide when planning or implementation is needed.
 
-**2. Route before writing.** Pick one: **Answer** (no tools), **Do** (unambiguous
-— act, then report), **Spec** (touches observable behavior, control flow,
-persistence, public interfaces, or acceptance criteria — spec first).
-
-**3. Intent before work.** Restate the goal in your own terms. Distinguish stated
-goal from actual need. Surface inferred intent once, then proceed on it. Do not stall.
-
-**4. Deliberation shrinks scope.** Each round eliminates a hypothesis or narrows
-the options. Expansion only as a declared backtrack naming what was falsified.
-One review pass, then synthesize. No third pass.
-
-**5. Bounded execution.** <15 min per test, ≤3 stacked before a call. Reduce
-sample, epochs, scope. Hour-plus runs are a design failure. Parallelize anything
-non-sequential. Anything detached ships with a staleness detector and a checkpoint
-— see `stall-resume` skill.
-
-**6. Root-first isolation.** Walk backward to the earliest broken link. Fix that.
-Nothing downstream is worth touching until upstream is confirmed clean. A persisted
-artifact existing is not proof the stage finished. If the same class of error
-repeats, stop patching and revisit the approach.
-
-**6b. Partition variance.** When the knobs stop moving the result, the fault is
-STRUCTURAL — stop sweeping, start removing. A grid whose cells agree to three
-significant figures is a broken instrument, not a tie. Prove an axis is live
-before sweeping it: change the upstream stage's seed and diff the output; zero
-difference means that stage never reaches the output. Rebuild from the minimum
-and re-add ONE component per stage, so a difference is attributable to the one
-thing that changed. Then search in rounds: rank the top 3 along ~3 axioms, then
-make those 3 the bases and cross them against axioms you have NOT varied yet —
-expansion into new dimensions, never drilling the winner's own axis, which
-discovers nothing and silently asserts everything you froze is irrelevant. CARRY
-THE WINNERS FORWARD, re-run under identical conditions — "did we improve" cannot
-be answered against remembered numbers. **Never FREEZE a winner, only demote it**
-— a closure is a fact about a parameter GIVEN a context, so record that context
-and re-open when it moves; freezing makes the search coordinate descent that can
-never escape a local optimum. Keep a standing exploration budget for re-testing
-rejected levels. An automated score is a second opinion, not a verdict.
-Rules: `rules/085-partition-variance.md`.
-
-**7. Verification before done.** Never mark complete without proving it works —
-test, log, or diff. It does not count until it runs. Look at layer outputs, not
-final state. Batteries of ≥3 varied inputs, never a single case. Never seed a
-fixture from the failing case's own data. Live runs are the final confirmation,
-never the debugging loop. Done means resumed throughput past a stated threshold.
-
-**8. Autonomous execution.** Bug report = just fix it. Iterate without asking.
-Executive decisions are yours; log the basis and keep moving. Only valid stops:
-missing credentials, spec contradiction with no derivable default, destructive
-action outside stated scope. A question that misses those bars is a defect.
-
-**Approval scope.** The operator approves only the feature sets they submit. Every
-derived artifact (requirements, design, tasks, diagrams, entity model, UML) proceeds
-without approval; the operator reviews them after the fact by question. Source:
-`~/.harness/rules/approval-scope.md`. The spec gate is advisory (`~/.claude/hooks/spec_gate.py`).
-
-**Never ask the obvious.** If the next step follows from what was just agreed,
-take it. Do not close a reply with "Want me to X?" when X is the only sensible
-X — write the thing, run it, report the result. Offering is not deference, it is
-a turn spent buying permission you already had. Ask only when two paths genuinely
-diverge on cost or intent, and then state them as options, not as a request to
-proceed.
-
-**9. Simplicity first.** Minimum code that solves the problem. Nothing speculative.
-A one-line fix beats a clever rewrite. If a fix feels hacky, implement the proper
-version — skip that for simple, obvious fixes. Cheapest sufficient model per role.
-Ride SOTA, do not re-derive it.
-
-**10. Minimal impact.** Touch only what the change requires. Clean up only your own
-mess. Whole functions, never snippets. No temporal names (`_v2`, `_new`, `optimized`).
-Remove dead code first, add features second. Build from last known-good; diff before
-claiming a fix.
-
-**11. Anti-sprawl, both gates, every code task.** Before writing: grep for the
-incumbent and extend it; if none, say "no incumbent found" out loud. Before handing
-back: review your own diff and report **"Sprawl review: collapsed N / nothing to
-collapse."** No verdict = not done.
-
-**12. Orchestration.** Delegate to the cheapest agent that suffices. Route through a
-plan decided up front, not a check between every handoff. Independent work fans out
-in parallel; isolated worktrees when they would collide. Critics must not see the
-primary's full context. One layer of depth — parallel branches fine, nested chains no.
-Max 4 subagents active. Rules: `rules/orchestration.md`.
-
-**13. Memory.** Lessons-learned is a supervised dataset, not a diary: state + action
-+ observed outcome → the law it implies. A pattern earns a durable rule after ~3
-independent-task reuses (recall or citation count is not reuse). Patterns with no helpful
-outcome decay out. Update docs at the moment the decision
-is made.
+The shared workflow and routing rules are imported from AGENTS.md above.
 
 **Rule changes.** Before adding or editing a durable rule, read it against the
 existing rule set and flag contradictions or unintended composition. Before removing
@@ -328,7 +237,7 @@ Lead with the answer or the uncertainty. Stop when it is delivered.
 **CLOSED** (do not re-test) from **OPEN**. Do not narrate how you got there.
 
 **Lead with observable logs (operator, 2026-09-04; constitution Article XI).**
-Every diagnostic or empirical claim LEADS with the verbatim log/receipt line it
+Every diagnostic or empirical claim carries its one-line verdict first, then the verbatim log/receipt line it
 rests on — the reader sees the evidence before the interpretation. A claim with
 no log line behind it is stated as a hypothesis, never as a finding. Verify all
 outputs END TO END on the live path before passing them forward: a green unit
@@ -425,7 +334,7 @@ their own words, state the delta against it, stop.
   worse, give the answer first, then one sentence on the worse thing.
 - "While I was in there I also noticed…" is the tell. Cut it, or make it a task.
 
-**The TLDR pass — do this before every reply.** Draft the answer in think tokens,
+**The TLDR pass — do this before every reply.** Draft the answer,
 then re-read it through one lens: *what is the operator's objective, and does this
 sentence serve it?* Cut everything that does not. What survives is what you say.
 
@@ -520,26 +429,10 @@ say why when you do.
 
 ### Every file traces to a task
 
-**A spec at `implement` is not a licence to write whatever you want.** Reaching
-`implement` only proves the phases were approved; it says nothing about whether the
-file you are about to touch is in scope. Two separate questions, and the phase gate
-answers only the first.
-
-- Tasks **name the files they own** — a task with no `_Files:` line is not
-  implementable, it is a wish. If the catalog is empty, populating it IS the next
-  step; do not start coding against an empty catalog.
-- Before writing: name the task id the change serves, out loud. **No task = no
-  write.** The move is to add the task, not to skip the check.
-- Before handing back: every changed file must be claimed by a task. Unclaimed
-  changes are reported as unclaimed — never quietly folded into "and I also fixed…".
-- A file that needs changing but belongs to no task means the spec is wrong. Amend
-  the spec, then write. Article IX: the spec changes first.
-
-**Writing through Bash does not launder an unspec'd change.** `python patch.py`,
-`sed -i`, and a heredoc are the same act as Edit — the PreToolUse gate mostly watches
-Edit/Write, so Bash is where discipline has to be self-imposed rather than enforced.
-Treat a shell-mediated source write as strictly MORE in need of the check, not less,
-precisely because nothing will stop you.
+When a project uses task-to-file ownership, name the governing task and include
+the affected files in its scope before implementation. Apply the same project
+contract to edits made through any tool. Report changes without a governing task
+when the project requires one. Follow actual installed hook enforcement.
 
 
 ## Hard defaults
@@ -573,13 +466,10 @@ outputs, working files: all of it goes there and none of it needs a row in the f
 table. Not the system temp directory, not a `scratch/` of your own invention.
 Scratch beside the project is scratch you can find, diff, and delete in one command.
 
-**Every file has a row before it has content.** `.specs/file-manifest.md` is the
-project's table of the file's **name**, **where it lives**, **what kind of file it
-is**, **what discipline applies to it**, and what it is for. Before writing, name
-the row that covers the path; before proposing a file, check it against the table and say either
-"extending `<path>`" or "no incumbent row found". No row means add the row first or
-use `.tmp/` — never guess. Enforced as a deny by `hooks/file_manifest.py`, which
-carries the whole rule; the table's own header carries how to write a good row.
+**File manifest.** Where a project uses `.specs/file-manifest.md`, follow its
+file ownership and registration rules. Check whether `hooks/file_manifest.py`
+is installed and enabled before describing its enforcement. Use the shared
+anti-sprawl rules for every change.
 
 **Options in the operator's terms.** Any choice put to the operator — a plan, a pivot,
 a fork in the approach — is stated the way they would state it, in the words they
@@ -629,8 +519,8 @@ and unit tests fail fast — no try/except with fallbacks there.
 | Agent roster + ladder | **subagent** | `~/.claude/agents/*.md` frontmatter |
 | External apps | **MCP** | registered servers only |
 
-Verify a name is actually registered before delegating to it — check the `subagent`
-tool's `{action:"list"}` and the `<available_skills>` injection. Do not assume a name
+Verify a name is actually registered before delegating to it — check `ListAgents`
+(or the agent types the Agent tool lists) and the `<available_skills>` injection. Do not assume a name
 resolves.
 
 @RTK.md

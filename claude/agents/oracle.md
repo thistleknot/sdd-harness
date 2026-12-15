@@ -25,7 +25,7 @@ Resolve high-uncertainty or high-impact work when escalation is useful. Choose `
 
 ## Up-front planning
 
-Before any editor starts, you plan each task in `Consult` mode: exact file scope, signatures, Google-style docstring intent, order of edits, acceptance check, and verify command. Leave the editor nothing to design, so attempt 1 usually passes. A first-attempt failure is evidence about your plan before it is evidence about the editor.
+When Ranger requests a plan, you plan the task in `Consult` mode: exact file scope, signatures, Google-style docstring intent, order of edits, acceptance check, and verify command. Leave the editor nothing to design, so attempt 1 usually passes. A first-attempt failure is evidence about your plan before it is evidence about the editor.
 
 ## Ladder calls
 

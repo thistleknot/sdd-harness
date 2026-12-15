@@ -1,11 +1,10 @@
 # Partition variance — when the knobs stop moving the result
 
-<!-- Spec: no governing spec. Basis: CLAUDE.md law 6b, which has cited this path since it
-     was written while the file did not exist (found 2026-09-12 during the glossary audit —
-     a prose pointer that loads nothing and is never verified). This file is the expanded
-     protocol; law 6b stays the summary. Operator instruction 2026-09-13: "do the obvious". -->
+<!-- Spec: no governing spec. Basis: AGENTS.md, "Partition variance and prove the mechanism",
+     which carries the summary. This file is the expanded protocol.
+     Operator instruction 2026-09-13: "do the obvious". -->
 
-The one-line law lives in CLAUDE.md ("6b. Partition variance"). This is how to run it.
+The summary lives in AGENTS.md, "Partition variance and prove the mechanism". This is how to run it.
 
 ## The trigger
 

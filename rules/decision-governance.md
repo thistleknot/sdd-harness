@@ -76,3 +76,15 @@ type-generation tooling is a later increment — the contract section is the val
   `CDR` contracts have contract tests.
 - Until the `decision_gate` lands, the rules above are enforced by review (the
   sw-design Stage 0 gate 0→1).
+
+## 8. Spec-Kit Separation of Concerns
+
+Keep each spec concern in its dedicated artifact rather than overloading `requirements.md`:
+- `requirements.md` / `requirements.db`: pure technology-agnostic intent (`WHEN/SHALL`).
+- `interpretations.md`: inferred intent where requirements were ambiguous.
+- `decisions.md` + `research/`: explicit design choices, paper/theory mappings, and trade-offs.
+- `features.md`: feature catalog and acceptance status.
+- `future_directions.md`: deferred or speculative ideas (not active requirements).
+- `lessons_learned.md`: empirical `state + action + outcome -> law` entries (not a session diary).
+- `file_ontology.md`: AST-level file, constant, class, and function inventory.
+- `diagrams/functional/` vs `diagrams/architecture/`: separate UC/data flows from layer/component/schema views.

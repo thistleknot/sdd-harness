@@ -3,7 +3,7 @@ Read `~/.harness/README.md` explicitly before project code changes.
 Follow its CURRENT shared SDD contract and read the referenced rules/skills.
 Inspect existing specs first; initialize project state only before code changes,
 not for read-only/document/data work or in Plan mode. Never copy the toolkit.
-SDD is advisory, with no approval receipt gate; native permissions remain.
+SDD is advisory for the shared Spec Kit (`~/.harness/my-project/.specify`), with no approval receipt gate; native permissions remain. (Repos containing `.spec/` in Claude Code remain governed by `~/.claude/hooks/spec_gate.py` per `100-spec-first.md`.)
 Load Spec Kit skills from `~/.harness/my-project/.agents/skills`;
 installed legacy Spec Kit copies are rollback history, not the current helper contract.
 Execute shared Python helpers from `~/.harness/my-project/.specify/scripts/python` with SPECIFY_PROJECT_ROOT set to the project; never use the central kit as project output.
@@ -450,7 +450,7 @@ actionable tasks and their status. Do not create a second governing backlog.
   record the user's instruction as the authority and leave the ID absent.
 - Reconcile changed intent in requirements or decisions first, the approved
   system use case next, then affected models, plans, registry, tasks, code,
-  tests, and validation evidence (`~/.rules/change-scope.md`).
+  tests, and validation evidence.
 - Set the ledger or task entry and derive the worker brief from it before
   dispatch. Workers operate within their assigned ownership.
 - A spec/code mismatch requires explicit resolution. Validate the relevant
@@ -654,6 +654,22 @@ input reaches the measured output before concluding the settings are equivalent.
 3. Use the previous rung as the control before adding one more component.
 4. When a rung fails, isolate the added component or interaction before
    continuing. Capture the control result and the changed output.
+
+#### Treat feature tests as ablation studies
+
+A passing test shows a feature runs; an ablation shows what it contributes
+(operator, 2026-12-21).
+
+- Give each separately switchable mechanism its own arm. A flag that turns on
+  two behaviors gets split before either is credited or blamed.
+- Run the baseline, baseline plus each mechanism, and the full set; when the
+  full set exists, also remove one mechanism at a time to expose interactions.
+- Match seeds, budget, and measurement across arms, and compare against the
+  simplest stand-in for the mechanism as well as against off.
+- Count how often each mechanism actually fired. An arm that never fired is
+  **NOT TESTED**.
+- Report each contribution, including harm. A mechanism with no measured
+  benefit stays off by default.
 
 #### Search in bounded rounds
 

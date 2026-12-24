@@ -26,6 +26,17 @@
 # (low|medium|high) and each harness owns its translation (claude: effort,
 # codex: model_reasoning_effort, pi: thinking, opencode: a model variant).
 #
+# EFFICIENT FRONTIER (capability floor + TPS): group available models into roles
+# by the minimum floor capability the task requires plus throughput (TPS), and
+# amortize cold-start load over task size (e.g., qwen4 at ~45 TPS / ~30s load is
+# justified for an ~8k up-front plan taking ~3m total, while frequent Scout/Fighter
+# calls stay on fast 0.8B-4B models). Few-shot examples:
+#   Google (agy):   L0=hydrogen-low, LD=hydrogen-medium, L1/L2=carbon-medium, L3=neon-medium (eligible pool also includes gemini-helium-low/medium/high/xhigh)
+#   Anthropic:      L0=haiku(low), LD=haiku(med), L2=sonnet(low), L1=sonnet(med), L3=opus(med)
+#   OpenAI:         L0=luna(low), LD=luna(med), L2=terra(low), L1=terra(med), L3=sol(med)
+#   OpenCode / Pi:  L0=qwen3.5-oc:0.8b, LD/L3=qwopus3.5-reasoning-128k:4b (or qwen4 for ~8k plans),
+#                   L2=kestrel-coder-128k:4b, L1=gemma4-q3:32k
+#
 # MODEL NAMES EXPIRE. Every binding carries `resolved`. The renderer warns when
 # a binding is older than `stale_after_days` rather than silently pinning a
 # dead alias.
@@ -218,11 +229,16 @@ LD = "gemini-4-hydrogen-medium"
 L1 = "gemini-4-carbon-medium"
 L2 = "gemini-4-carbon-medium"
 L3 = "gemini-4-neon-medium"
-resolved = "2026-11-29"
+resolved = "2026-12-19"
 effort_key = "effort"
 effort_map = { low = "low", medium = "medium", high = "high" }
 dial = [["L0", "low"], ["LD", "medium"], ["L1", "medium"], ["L2", "medium"], ["L3", "medium"]]
-note = "OPERATOR 2026-12-05: Dispatcher (default session) is gemini-4-hydrogen-low; Leader (tier 2) is gemini-4-carbon-medium, never the small hydrogen model. SUPERSEDED: OPERATOR 2026-11-29: Leader/Orchestrator is gemini-4-hydrogen-medium (gemini-pro-orchestrator-neon rejected as too expensive for orchestration); Doer is gemini-4-carbon-medium; Oracle is gemini-4-neon-medium; Reader is gemini-4-hydrogen-low. Live agy models lists all bound IDs. Custom-agent frontmatter accepts tiers only, so exact models are launch routes; native child model identity is not exact-pinned."
+note = "OPERATOR 2026-12-19: added gemini-helium-{low,medium,high,xhigh} to [binding.agy.candidates] as eligible agy role models (live `agy models` confirmed). OPERATOR 2026-12-05: Dispatcher (default session) is gemini-4-hydrogen-low; Leader (tier 2) is gemini-4-carbon-medium, never the small hydrogen model. SUPERSEDED: OPERATOR 2026-11-29: Leader/Orchestrator is gemini-4-hydrogen-medium (gemini-pro-orchestrator-neon rejected as too expensive for orchestration); Doer is gemini-4-carbon-medium; Oracle is gemini-4-neon-medium; Reader is gemini-4-hydrogen-low. Live agy models lists all bound IDs. Custom-agent frontmatter accepts tiers only, so exact models are launch routes; native child model identity is not exact-pinned."
+
+[binding.agy.candidates]
+light = ["gemini-4-hydrogen-low", "gemini-4-hydrogen-medium", "gemini-helium-low"]
+mid   = ["gemini-4-carbon-medium", "gemini-helium-medium", "gemini-helium-high"]
+heavy = ["gemini-4-neon-medium", "gemini-helium-high", "gemini-helium-xhigh"]
 
 # ---------------------------------------------------------------- harnesses
 #

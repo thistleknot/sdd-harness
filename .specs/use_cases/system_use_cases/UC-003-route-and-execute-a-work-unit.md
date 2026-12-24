@@ -30,6 +30,40 @@
 7. When the executor finishes, the unit's `_Verify:` command runs, and for Scout output an LLM judge scores it against the ledger's threshold examples.
 8. When verify passes, the unit is marked `[DONE]` with a `_Lessons:` line, and the next layer opens only after every unit in the layer is `[DONE]`.
 
+## Planned OpenCode Dispatcher specialization: PTE tuning
+
+**Status: Draft; runtime compatibility, training, and measured benefit are OPEN.**
+Operator instruction, 2026-12-22: incorporate PTE tuning into the OpenCode
+orchestrator, using the local 4B reasoning role, rather than treating it solely
+as a proxy disposition. This extends BR-005; it does not change the assignment
+rule or assert that a PTE backend exists.
+
+1. Use the OpenCode Dispatcher role and its configured Qwopus 4B base as the
+   target. Identify the exact base weights, runtime, format, and role binding;
+   do not assume the proxy's Qwen4-35B local profile serves that 4B model.
+2. Capture eligible, outcome-attributed OpenCode orchestration examples through
+   the existing proxy workflow, preserving harness, model, role, skill, and
+   evaluation provenance. Keep held-out tasks separate from candidate tuning.
+3. Establish whether a PTE-capable runtime can remap and actually use the
+   intended weights. The reference demonstrates Linux CPU mappings for BF16
+   Qwen3-8B, not Windows Q4 GGUF or the current GPU serving path. If that
+   compatibility is absent, stop the PTE path and retain the incumbent route.
+4. In an isolated experiment, produce a PTE candidate for the verified base and
+   compare it with the same base and the available QLoRA incumbent on matched
+   held-out OpenCode tasks. Measure routing and skill-selection correctness,
+   missed escalations, completed-task outcomes, tokens, end-to-end latency,
+   and memory. Include changed skill instructions and cases requiring abstention.
+5. Before any promotion, verify exact base and adapter identity, concurrent
+   request isolation, rollback and cache reset, and that the runtime consumes
+   the remapped weights. Preserve the existing route when any check fails.
+   Promotion and binding changes require reconciled requirements and evidence.
+
+The model continues to consult current skill instructions and obey the
+deterministic harness rules. A page-swap adapter specializes model behavior;
+it does not replace skill retrieval or the skill store. Relevant proxy flow:
+`rl_harness_proxy` `opencode:tool_orch` and SUC-001/002/004/005/006; the
+PTE optimizer and serving integration are not yet implemented or verified.
+
 ## Alternative Flows
 
 ### A1: Verify fails (step 7)

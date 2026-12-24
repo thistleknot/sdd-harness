@@ -32,6 +32,7 @@
       "type": "stdio",
       "command": "F:/Python/uv-tools/bin/graphify-mcp.exe",
       "args": [],
+      "protocol": "2026-07-28",
       "env": {
         "PYTHONIOENCODING": "utf-8",
         "PYTHONUTF8": "1"
@@ -55,6 +56,20 @@
         "C:/Users/user/AppData/Local/npm-cache/_npx/dea9475797100b20/node_modules/rea-agents/scripts/rea.mjs",
         "mcp"
       ]
+    }
+  },
+  "opencode_dcp": {
+    "turnProtection": {
+      "enabled": true,
+      "turns": 4
+    },
+    "strategies": {
+      "deduplication": {
+        "enabled": false
+      },
+      "purgeErrors": {
+        "enabled": false
+      }
     }
   },
   "opencode_plugins": [
@@ -99,7 +114,7 @@
     "health_url": "http://127.0.0.1:8789/health",
     "command": "C:/Users/user/py310/Scripts/headroom.exe",
     "port": 8789,
-    "mode": "token"
+    "mode": "cache"
   },
   "codex_context_proxy": {
     "enabled": true,
@@ -109,7 +124,7 @@
     "health_url": "http://127.0.0.1:8789/health",
     "command": "C:/Users/user/py310/Scripts/headroom.exe",
     "port": 8789,
-    "mode": "token"
+    "mode": "cache"
   },
   "global_hooks": {
     "claude": [
@@ -117,6 +132,11 @@
         "event": "UserPromptSubmit",
         "command": "python C:/Users/user/.harness/hooks/plan_do_route.py",
         "timeout": 10
+      },
+      {
+        "event": "UserPromptSubmit",
+        "command": "python C:/Users/user/.harness/hooks/aha_capture.py",
+        "timeout": 5
       },
       {
         "event": "PreToolUse",
@@ -216,6 +236,12 @@
             "reasoning": true,
             "contextWindow": 32768,
             "maxTokens": 4096
+          },
+          "qwen4-9b": {
+            "name": "Qwen4 9B (RL Proxy)",
+            "reasoning": true,
+            "contextWindow": 131072,
+            "maxTokens": 4096
           }
         }
       },
@@ -233,6 +259,31 @@
           },
           "run-qwen4-35b-a3b-q2-betelgeuse": {
             "name": "Qwen4-35B-A3B Q2 Betelgeuse",
+            "reasoning": true,
+            "contextWindow": 131072,
+            "maxTokens": 4096
+          }
+        }
+      },
+      "nvidia": {
+        "name": "NVIDIA NIM",
+        "baseURL": "https://integrate.api.nvidia.com/v1",
+        "apiKey": "{env:NVIDIA_APIKEY}",
+        "models": {
+          "qwen/qwen4-35b-a3b": {
+            "name": "Qwen4-35B-A3B (NVIDIA NIM)",
+            "reasoning": true,
+            "contextWindow": 131072,
+            "maxTokens": 4096
+          },
+          "minimaxai/minimax-m3.1-flash": {
+            "name": "MiniMax M3.1 Flash (NVIDIA NIM)",
+            "reasoning": true,
+            "contextWindow": 131072,
+            "maxTokens": 4096
+          },
+          "z-ai/glm-5.3-flash": {
+            "name": "GLM 5.3 Flash (NVIDIA NIM)",
             "reasoning": true,
             "contextWindow": 131072,
             "maxTokens": 4096

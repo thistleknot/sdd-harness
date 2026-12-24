@@ -506,6 +506,56 @@ def test_pi_sync_does_not_write_claude_mcp_config(config, tmp_path, capsys):
     assert "retrieve-skills extension" in capsys.readouterr().out
 
 
+def test_pi_sync_projects_prompt_cache_and_cost(config, tmp_path):
+    from adapter import sync_pi
+
+    cfg = json.loads(json.dumps(config))
+    cfg["rl_harness_proxy"] = {
+        "enabled": True,
+        "proxy_base_url": "http://127.0.0.1:4010",
+        "providers": {
+            "test-provider": {
+                "apiKey": "test-key",
+                "models": {
+                    "test-model": {
+                        "name": "Test Model",
+                        "promptCache": {"short": 300},
+                        "cost": {"input": 0.1, "output": 0.2, "cacheRead": 0.003, "cacheWrite": 0.1},
+                    }
+                },
+            }
+        },
+    }
+    with patch("adapter.Path.home", return_value=tmp_path):
+        sync_pi(cfg)
+    models = json.loads((tmp_path / ".pi" / "agent" / "models.json").read_text(encoding="utf-8"))
+    model = models["providers"]["test-provider"]["models"][0]
+    assert model["promptCache"] == {"short": 300}
+    assert model["cost"] == {"input": 0.1, "output": 0.2, "cacheRead": 0.003, "cacheWrite": 0.1}
+
+
+def test_sync_opencode_projects_dcp_preserving_schema_and_unmanaged(config, tmp_path):
+    oc_dir = tmp_path / ".config" / "opencode"
+    oc_dir.mkdir(parents=True)
+    (oc_dir / "opencode.json").write_text("{}", encoding="utf-8")
+    (oc_dir / "dcp.jsonc").write_text(
+        '{"$schema": "https://example.com/dcp.schema.json", "custom": true}\n',
+        encoding="utf-8",
+    )
+    cfg = json.loads(json.dumps(config))
+    cfg["opencode_dcp"] = {
+        "turnProtection": {"enabled": True, "turns": 4},
+        "strategies": {"deduplication": {"enabled": False}},
+    }
+    with patch("adapter.Path.home", return_value=tmp_path):
+        sync_opencode(cfg)
+    dcp = json.loads((oc_dir / "dcp.jsonc").read_text(encoding="utf-8"))
+    assert dcp["$schema"] == "https://example.com/dcp.schema.json"
+    assert dcp["custom"] is True
+    assert dcp["turnProtection"] == {"enabled": True, "turns": 4}
+    assert dcp["strategies"]["deduplication"]["enabled"] is False
+
+
 @pytest.fixture
 def vscode_home(tmp_path, monkeypatch):
     """Keep sync_vscode off the real ~/.copilot and ~/.claude."""

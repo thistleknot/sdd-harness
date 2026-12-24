@@ -111,6 +111,15 @@
             "timeout": 10
           }
         ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python C:/Users/user/.harness/hooks/aha_capture.py",
+            "timeout": 5
+          }
+        ]
       }
     ],
     "PreToolUse": [

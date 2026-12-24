@@ -432,4 +432,40 @@ const SDDHarness = async (ctx) => {
   };
 };
 
-module.exports = { id: 'sdd-harness', server: SDDHarness };
+export default {
+  id: 'sdd-harness',
+  async setup(ctx) {
+    const hooks = await SDDHarness(ctx);
+    if (ctx?.session?.hook) {
+      try {
+        await ctx.session.hook('messages.transform', async (event) => {
+          await hooks['experimental.chat.messages.transform'](event?.input ?? {}, event?.output ?? event);
+        });
+      } catch (_) {
+        // Optional hook in OpenCode v2 builds without messages.transform.
+      }
+      await ctx.session.hook('context', async (event) => {
+        const system = [];
+        await hooks['experimental.chat.system.transform'](
+          { model: event?.model ?? { id: '' }, sessionID: event?.sessionID },
+          { system },
+        );
+        for (const text of system) event.system.push({ type: 'text', text });
+      });
+    }
+    if (ctx?.tool?.hook) {
+      await ctx.tool.hook('execute.before', async (event) => {
+        await hooks['tool.execute.before'](
+          { tool: event?.tool ?? event?.name ?? '', sessionID: event?.sessionID ?? '', callID: event?.callID ?? '' },
+          { args: event?.args ?? event?.input ?? {} },
+        );
+      });
+      await ctx.tool.hook('execute.after', async (event) => {
+        await hooks['tool.execute.after'](
+          { tool: event?.tool ?? event?.name ?? '', sessionID: event?.sessionID ?? '', callID: event?.callID ?? '' },
+          event?.output ?? event,
+        );
+      });
+    }
+  },
+};

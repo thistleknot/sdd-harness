@@ -1,5 +1,38 @@
 # Inspirations — From "Agentic Coding with Claude Code" (Eden Marco, Packt 2026)
 
+## CURRENT — External capability harvest (2026-12-21)
+
+This review compared the named repositories with current harness, skill-store,
+and `adapter.py` capabilities. The objective was to adapt missing mechanisms,
+not import whole frameworks or assume reported outcomes transfer to this stack.
+
+| Source | Capability reviewed | Existing coverage | Disposition |
+|---|---|---|---|
+| [ToolMesh-AI](https://github.com/NagaRamya1531-tech/ToolMesh-AI) | Identity-filtered discovery, on-demand versioned schemas, invocation checks, and an approval/execution-record design | Static MCP registration and tool-schema guidance exist; the skill lacks a compact lifecycle contract for permission-filtered discovery and revalidation | Add the lifecycle guidance to `~/.skills/mcp-tool-registry`. The repository describes a local synthetic sandbox; protected-write persistence and approval transactions are listed as future integration work, so treat those as design guidance, not a shipped or measured capability |
+| [Sage](https://github.com/xoai/sage) | Deterministic-first workflow routing, mechanically enforced gates, layered context, measured prompt budget and explicit degradation records | Spec-first gates, retrieved skills, hook checks, and role routing already exist | Keep the existing owners; treat Sage's context-budget and evaluation claims as candidates requiring matched local measurements |
+| [agency-agents](https://github.com/msitarzewski/agency-agents) | Large specialist-agent prompt catalog with workflow and deliverable definitions | The harness already defines task roles (`tiers.toml` / `party.py`) and exports native agent rosters | No wholesale roster import. Harvested non-redundant minimal-diff and anti-fantasy-approval rules into `~/.skills/code-review-and-quality/SKILL.md` and `~/.skills/validation/SKILL.md`; evaluated top engineering/testing/specialized personas as selective augmentations for RPG roles (`Fighter`, `Scout`, `Ranger`, `Oracle`) |
+| [Agensh](https://github.com/microsoft/agensh) | Asynchronous, self-organized workers, durable claims, event-triggered organization skills, shared task state | The current harness uses explicit Dispatcher/Ranger ownership and synchronous verification handoffs | Defer autonomous peer claims and Docker/Gitea/Mattermost/MySQL stack. Harvested bounded-gist/`G<n>` unfold, placeholder-evidence rejection, and claim-overlap pruning patterns into `~/.skills/multi-agent-coordination/SKILL.md` and `~/.skills/agentic-orchestration/SKILL.md` |
+| [distributed_working_memory](https://github.com/Rares-Andrei/distributed_working_memory) | A data-constrained cortical network model testing hierarchical long-range interactions against local NMDA-mediated recurrence | Not part of the agent-harness model; relevant to the separate `Documents/dev/brains` research project | Review the paper and source repository there; do not equate cortical distributed activity with agent shared memory |
+| [wshobson/agents](https://github.com/wshobson/agents) | Canonical Markdown sources, generated harness artifacts, capability matrix, and native validation/evals | `adapter.py` already projects canonical skills, rules, agents, and MCP settings with client-specific checks | Confirms the current adapter seam; no parallel generator or registry |
+| [Anthropic knowledge-work-plugins](https://github.com/anthropics/knowledge-work-plugins) | Bundled role workflows, skills, connectors, commands, and subagents | Existing plugin packaging and MCP registry cover the primitives | Domain bundles are outside this task's requested adoption scope |
+| [Anthropic claude-quickstarts](https://github.com/anthropics/claude-quickstarts) | Deployable Claude API application examples | Not a reusable harness capability | No harness change |
+| [addyosmani/agent-skills](https://github.com/addyosmani/agent-skills) | Phase-oriented spec, plan, build, test, review, and ship skill flow | The skill store and SDD workflow already cover these phases | No duplicate umbrella workflow |
+
+### Harvest result
+
+The actionable skill gap is the ToolMesh-style discovery/execution boundary:
+filter eligible tools before ranking, retrieve a schema only after selection,
+bind execution to the active schema version, re-check identity and object scope
+at invocation, and define approval/execution evidence for protected writes.
+The repository's README identifies protected-write storage and approval
+transactions as future integration work. These points are architecture guidance
+for people building tool registries or gateways; the current adapter remains a
+config projector and does not become a runtime gateway.
+
+No performance or quality claims from these repositories are adopted as local
+results. Sage and Agensh gains remain source-reported until the local harness
+measures them under its own matched-control and acceptance contracts.
+
 ## Source
 
 Book: "Agentic Coding with Claude Code" by Eden Marco (Packt, 2026)

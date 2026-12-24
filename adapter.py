@@ -146,6 +146,7 @@ CODEX_CONTEXT_PROXY_CONFIG = "codex_context_proxy"
 OPENCODE_AGENT_TOOLS_CONFIG = "opencode_agent_tools"
 OPENCODE_AGENT_PERMISSIONS_CONFIG = "opencode_agent_permissions"
 OPENCODE_EXPERIMENTAL_CONFIG = "opencode_experimental"
+OPENCODE_DCP_CONFIG = "opencode_dcp"
 OPENCODE_CAVEMAN_CONFIG = "opencode_caveman"
 OPENCODE_CAVEMAN_SOURCE = Path(__file__).parent / "integrations" / "caveman" / "opencode"
 OPENCODE_CAVEMAN_PLUGIN = "./plugins/caveman"
@@ -244,6 +245,10 @@ def _project_rl_proxy_providers(config: dict, *, client: str, target_path: Path,
                     m_entry["maxTokens"] = mcfg.get("maxTokens", 4096)
                     m_entry.setdefault("input", ["text"])
                     m_entry["reasoning"] = bool(mcfg.get("reasoning", True))
+                    if isinstance(mcfg.get("promptCache"), dict):
+                        m_entry["promptCache"] = mcfg["promptCache"]
+                    if isinstance(mcfg.get("cost"), dict):
+                        m_entry["cost"] = mcfg["cost"]
                     existing_models[mid] = m_entry
                 entry["models"] = list(existing_models.values())
                 dest[pid] = entry
@@ -571,6 +576,8 @@ def sync_opencode(config: dict) -> None:
         else:
             entry = {"type": "local", "command": [srv["command"]] + srv.get("args", []), "enabled": True}
             entry["timeout"] = OPENCODE_LOCAL_TIMEOUT_MS
+            if srv.get("protocol"):
+                entry["protocol"] = srv["protocol"]
             if srv.get("env"):
                 entry["environment"] = srv["env"]
             mcp[name] = entry
@@ -641,6 +648,9 @@ def sync_opencode(config: dict) -> None:
     experimental = config.get(OPENCODE_EXPERIMENTAL_CONFIG, {})
     if experimental:
         changed = _project_opencode_experimental(oc_json, experimental) or changed
+    dcp_cfg = config.get(OPENCODE_DCP_CONFIG, {})
+    if isinstance(dcp_cfg, dict) and dcp_cfg:
+        changed = _project_opencode_dcp(oc_json.parent / "dcp.jsonc", dcp_cfg) or changed
     print(f"  opencode: {'updated' if changed else 'unchanged'} {oc_json} ({len(mcp)} servers)")
 
 
@@ -724,6 +734,39 @@ def _opencode_caveman_artifacts(config_dir: Path) -> list:
     merged = harness_write.merge_block(prior, rule_body, OPENCODE_CAVEMAN_RULE_BEGIN, OPENCODE_CAVEMAN_RULE_END)
     artifacts.append(harness_write.Artifact(path=agents_path, text=merged, mode="file"))
     return artifacts
+
+
+def _deep_merge_dict(base: dict, overlay: dict) -> dict:
+    """Recursively merge overlay keys onto base without mutating inputs."""
+    merged = dict(base)
+    for key, value in overlay.items():
+        if isinstance(value, dict) and isinstance(merged.get(key), dict):
+            merged[key] = _deep_merge_dict(merged[key], value)
+        else:
+            merged[key] = value
+    return merged
+
+
+def _project_opencode_dcp(path: Path, dcp_cfg: dict) -> bool:
+    """Merge prefix-cache-safe DCP settings into OpenCode's dcp.jsonc."""
+    import harness_write
+
+    if path.exists():
+        data = harness_write.load_jsonc(path.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            raise harness_write.WriteError(f"{path}: expected a JSON object")
+    else:
+        data = {}
+
+    merged = _deep_merge_dict(data, dcp_cfg)
+    if merged == data:
+        return False
+    artifact = harness_write.Artifact(
+        path=path,
+        text=json.dumps(merged, indent=2, ensure_ascii=False) + "\n",
+        mode="file",
+    )
+    return bool(harness_write.apply(harness_write.plan([artifact]), BACKUP_RUN))
 
 
 def _project_opencode_experimental(path: Path, experimental: dict) -> bool:

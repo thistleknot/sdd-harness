@@ -39,51 +39,154 @@ _FRAMING_RE = re.compile(
     re.IGNORECASE,
 )
 _HARNESS_ENTITY_RE = re.compile(
-    r"(?:\.skills|\.rules|\.hooks|\.mcp|agents\.md|adapter\.py|harness\.json|rl_harness_proxy|opencode|pi\b|qwen4|cache|prefill|compaction|neat|triz)",
+    r"(?:\.skills|\.rules|\.hooks|\.mcp|agents\.md|adapter\.py|harness\.json|rl_harness_proxy|opencode|\bpi\b|qwen4|cache|prefill|compaction|neat|triz)",
     re.IGNORECASE,
 )
 _EXPLICIT_AHA_RE = re.compile(r"\b(?:aha|lesson learned|remember this|catalog this|save this rule)\b", re.IGNORECASE)
 
+# Non-user dumps and CLI/assistant echoes that masquerade as `role: user` in rollout logs.
+_NON_USER_DUMP_RE = re.compile(
+    r"(?:^\s*This session is being continued from a previous conversation"
+    r"|\[Subagent hand-back\]"
+    r"|<agent-message\b"
+    r"|It is model output, NOT a message from the user"
+    r"|<system-reminder>)",
+    re.IGNORECASE,
+)
+_ASSISTANT_ECHO_RE = re.compile(
+    r"(?:\[(?:observed|inferred)\]|^\s*\*\*?Sprawl review:)",
+    re.IGNORECASE | re.MULTILINE,
+)
+MAX_CLEAN_PROMPT_CHARS = 4000
+_CLI_ECHO_LINE_RE = re.compile(
+    r"^\s*(?:[●○▸•]\s*(?:Ran\b|Edited\b|Explored\b|Killed\b|Thought for\b)"
+    r"|…\s*\d+\s+more actions\b"
+    r"|Traceback \(most recent call last\)"
+    r"|File \".*\", line \d+)",
+    re.IGNORECASE,
+)
+_CLI_TRANSCRIPT_MARKER_RE = re.compile(
+    r"^\s*(?:[●○▸]\s*(?:Ran\b|Edited\b|Explored\b|Killed\b|Thought for\b)|…\s*\d+\s+more actions\b)",
+    re.IGNORECASE,
+)
+_CLI_DIVIDER_RE = re.compile(r"^\s*[─═-]{8,}\s*$")
+_USER_REQUEST_RE = re.compile(r"<USER_REQUEST>\s*(.*?)\s*</USER_REQUEST>", re.DOTALL)
+_ADDITIONAL_META_RE = re.compile(r"<ADDITIONAL_METADATA>.*?</ADDITIONAL_METADATA>", re.DOTALL)
+
 _SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+|\n+")
 
 
-def score_prompt_aha(prompt: str) -> tuple[int, list[str], str]:
-    """Score a prompt for 'aha' signal and extract (score, reasons, best_span)."""
-    text = (prompt or "").strip()
-    if len(text) < 25 or text.startswith("/"):
-        return 0, [], ""
+def _strip_pasted_cli_transcript(text: str) -> str:
+    """When a prompt pastes an agent CLI transcript, drop the transcript and keep only the trailing user message."""
+    lines = text.splitlines()
+    marker_idxs = [i for i, ln in enumerate(lines) if _CLI_TRANSCRIPT_MARKER_RE.match(ln)]
+    if len(marker_idxs) < 2:
+        return text
+    idx = marker_idxs[-1] + 1
+    # Skip blank lines, dividers, and indented assistant response blocks immediately after the last CLI marker.
+    in_indented_reply = False
+    while idx < len(lines):
+        ln = lines[idx]
+        if not ln.strip() or _CLI_DIVIDER_RE.match(ln):
+            idx += 1
+            continue
+        if ln.startswith("  ") or ln.startswith("\t") or ln.lstrip().startswith(("•", ">")):
+            in_indented_reply = True
+            idx += 1
+            continue
+        if in_indented_reply:
+            break
+        break
+    return "\n".join(lines[idx:]).strip()
 
-    reasons: list[str] = []
-    score = 0
-    if _EXPLICIT_AHA_RE.search(text):
-        score += 2
-        reasons.append("explicit_aha")
-    if _CORRECTION_RE.search(text):
-        score += 1
-        reasons.append("correction_or_constraint")
-    if _FRAMING_RE.search(text):
-        score += 1
-        reasons.append("framing_shift")
-    if _HARNESS_ENTITY_RE.search(text):
-        score += 1
-        reasons.append("harness_domain")
 
-    # Select the single highest-scoring sentence/clause as the 'aha' span.
-    candidates = [s.strip() for s in _SENTENCE_SPLIT_RE.split(text) if len(s.strip()) >= 15]
-    if not candidates:
-        candidates = [text]
+def _clean_user_prompt(prompt: str) -> str:
+    """Strip harness XML wrappers, pasted CLI transcripts, and compaction/subagent/system dumps."""
+    raw = (prompt or "").strip()
+    if not raw or "aha_prompts.md" in raw or _NON_USER_DUMP_RE.search(raw[:1200]):
+        return ""
+    m = _USER_REQUEST_RE.search(raw)
+    if m:
+        raw = m.group(1).strip()
+    else:
+        raw = _ADDITIONAL_META_RE.sub("", raw).strip()
+    raw = _strip_pasted_cli_transcript(raw)
+    if len(raw) < 25 or len(raw) > MAX_CLEAN_PROMPT_CHARS or raw.startswith("/"):
+        return ""
+    if _ASSISTANT_ECHO_RE.search(raw):
+        return ""
+    return raw
 
-    def _span_rank(s: str) -> tuple[int, int]:
-        pts = (
-            (2 if _EXPLICIT_AHA_RE.search(s) else 0)
-            + (1 if _CORRECTION_RE.search(s) else 0)
-            + (1 if _FRAMING_RE.search(s) else 0)
-            + (1 if _HARNESS_ENTITY_RE.search(s) else 0)
-        )
-        return (pts, -abs(len(s) - 160))
 
-    best_span = max(candidates, key=_span_rank)[:320].replace("\n", " ").strip()
-    return score, reasons, best_span
+def _novelty_score(span: str, existing_ledger: str) -> float:
+    """Estimate span novelty against existing aha_prompts.md entries (TITANS-style)."""
+    tokens = {t for t in re.findall(r"[a-z0-9_]{4,}", span.lower())}
+    if not tokens:
+        return 0.0
+    if not existing_ledger:
+        return 1.0
+    seen = {t for t in re.findall(r"[a-z0-9_]{4,}", existing_ledger.lower())}
+    return len(tokens - seen) / len(tokens)
+
+
+def score_prompt_aha(prompt: str, *, existing_ledger: str = "") -> tuple[int, list[str], str, float]:
+    """Score a prompt for 'aha' signal and return (score, reasons, best_span, surprise)."""
+    text = _clean_user_prompt(prompt)
+    if not text:
+        return 0, [], "", 0.0
+
+    # Split into sentences and drop pasted CLI/tool echo lines before scoring.
+    raw_sentences = [s.strip() for s in _SENTENCE_SPLIT_RE.split(text) if len(s.strip()) >= 12]
+    sentences = [s for s in raw_sentences if not _CLI_ECHO_LINE_RE.match(s) and not s.startswith("/")]
+    if not sentences:
+        return 0, [], "", 0.0
+
+    def _sent_signals(s: str) -> tuple[int, list[str]]:
+        pts = 0
+        rs: list[str] = []
+        if _EXPLICIT_AHA_RE.search(s):
+            pts += 2
+            rs.append("explicit_aha")
+        if _CORRECTION_RE.search(s):
+            pts += 1
+            rs.append("correction_or_constraint")
+        if _FRAMING_RE.search(s):
+            pts += 1
+            rs.append("framing_shift")
+        if _HARNESS_ENTITY_RE.search(s):
+            pts += 1
+            rs.append("harness_domain")
+        return pts, rs
+
+    # Score localized +/-1 sentence windows so signals must co-occur near each other
+    # and deictic referents ("this should be in agents.md") stay attached to the actual rule.
+    best_idx = 0
+    best_key = (-1, -1, -9999)
+    best_score = 0
+    best_reasons: list[str] = []
+    for idx, sent in enumerate(sentences):
+        s_pts, _ = _sent_signals(sent)
+        win_start = max(0, idx - 1)
+        win_end = min(len(sentences), idx + 2)
+        window_text = " ".join(sentences[win_start:win_end])
+        w_pts, w_rs = _sent_signals(window_text)
+        key = (w_pts, s_pts, -abs(len(window_text) - 240))
+        if key > best_key:
+            best_key = key
+            best_idx = idx
+            best_score = w_pts
+            best_reasons = w_rs
+
+    if best_score == 0:
+        return 0, [], "", 0.0
+
+    # Build a self-contained +/-1 sentence span around best_idx (capped at 560 chars).
+    win_parts = sentences[max(0, best_idx - 1) : min(len(sentences), best_idx + 2)]
+    best_span = " ".join(win_parts)[:560].replace("\n", " ").strip()
+    marker_norm = min(1.0, best_score / 4.0)
+    novelty = _novelty_score(best_span, existing_ledger)
+    surprise = round(0.6 * marker_norm + 0.4 * novelty, 3)
+    return best_score, best_reasons, best_span, surprise
 
 
 def infer_target_hint(span: str) -> str:
@@ -118,13 +221,13 @@ def capture_aha_if_triggered(
     source: str = "hook",
 ) -> str | None:
     """Evaluate prompt and append a deduplicated pending entry to ``ledger_path`` if score >= threshold."""
-    score, reasons, span = score_prompt_aha(prompt)
+    existing = ledger_path.read_text(encoding="utf-8", errors="replace") if ledger_path.is_file() else ""
+    score, reasons, span, surprise = score_prompt_aha(prompt, existing_ledger=existing)
     if score < threshold or not span:
         return None
 
     span_sha1 = hashlib.sha1(span.lower().encode("utf-8")).hexdigest()[:10]
     ledger_path.parent.mkdir(parents=True, exist_ok=True)
-    existing = ledger_path.read_text(encoding="utf-8", errors="replace") if ledger_path.is_file() else ""
     if f"span_sha1:{span_sha1}" in existing:
         return None
 
@@ -134,9 +237,9 @@ def capture_aha_if_triggered(
     safe_span = span.replace('"', "'")
     ctx = cwd or "unknown"
     entry = (
-        f"\n### {aha_id} | status: pending | source: {source} | target_hint: {hint}\n"
+        f"\n### {aha_id} | status: pending | stage: 0 | source: {source} | target_hint: {hint} | surprise: {surprise:.3f}\n"
         f'- **Aha span:** "{safe_span}"\n'
-        f"- **Prior frame -> New frame:** Captured from chat signal ({', '.join(reasons)}; score={score}) -> Review & refine during nightly consolidation.\n"
+        f"- **Prior frame -> New frame:** Captured from chat signal ({', '.join(reasons)}; score={score}, surprise={surprise:.3f}) -> Review & refine during nightly consolidation.\n"
         f"- **Lesson / Law:** Pending nightly synthesis from captured span.\n"
         f"- **Context:** `{ctx}` | `span_sha1:{span_sha1}`\n"
     )

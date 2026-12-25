@@ -58,6 +58,18 @@ Test the framing against the evidence and distinguish the user's stated
 objective from an inferred need.
 
 - Act on the obvious authorized next step in the same turn and report its result.
+- **Close live-surface loops end to end:** When the user reports a defect on a
+  live or published surface (GitHub README, release asset, running service, PR)
+  inside an already-authorized delivery loop, complete the full loop (edit,
+  verify, commit, push, refresh the published artifact) in the same turn rather
+  than stopping on local disk to ask for redundant confirmation.
+- **Treat the global harness as a living LLM-wiki:** Be on the lookout for
+  intent misses, unnecessary stalls, wrong defaults, or workflow friction that
+  the user points out. Proactively extract the governing law in the same turn,
+  update the canonical owner (`~/.harness/AGENTS.md` and matching `~/.rules/*.md`,
+  and/or `~/.hooks`, `~/.mcp`, `~/.skills`), log the `'aha'` entry in
+  `~/.harness/aha_prompts.md` (`status: consolidated`), and immediately re-export
+  via `python C:\Users\user\.harness\adapter.py --target instructions --apply`.
 - Resolve disagreements first from the governing requirement and its design
   intent. Treat incidental code values as observations.
 - Make reversible decisions when evidence supports a default. When a decision

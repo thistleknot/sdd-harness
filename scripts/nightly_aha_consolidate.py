@@ -9,18 +9,50 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import base64
+import json
 import os
 import re
 import subprocess
 import sys
+import time
+from datetime import datetime, timezone
 from pathlib import Path
+from urllib.error import URLError
+from urllib.request import urlopen
 
 HARNESS_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_LEDGER = HARNESS_ROOT / "aha_prompts.md"
+DEFAULT_LOG = HARNESS_ROOT / ".tmp" / "nightly_aha_consolidate.log"
 DEFAULT_PROXY_DB = Path(r"F:\Documents\dev\rl_harness_proxy\harness_router.db")
 DEFAULT_PROXY_REPO = Path(r"C:\Users\user\Documents\dev\rl_harness_proxy")
+SKILLS_ROOT = Path.home() / ".skills"
+SILENT_TASK_LAUNCHER = Path.home() / "AppData" / "Local" / "ScheduledTaskLauncher" / "run_without_console.pyw"
 TASK_NAME = "HarnessNightlyAhaConsolidate"
 PENDING_RE = re.compile(r"^###\s+(AHA-\d{8}-\d{3})\s*\|\s*status:\s*pending\b", re.MULTILINE)
+
+# Sleep-time recollection skills referenced during nightly semantic backpropagation.
+SLEEP_RECOLLECTION_SKILLS: tuple[str, ...] = (
+    "semantic-backpropagation",
+    "aha-prompts",
+    "skill-wiki",
+    "consolidation",
+    "crystallization",
+    "harness-rsi",
+    "recursive-harness-self-improvement",
+    "web-council",
+    "memory-bank",
+    "simplify",
+)
+
+
+def _log(msg: str, log_path: Path = DEFAULT_LOG) -> None:
+    ts = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    line = f"[{ts}] {msg}"
+    print(line, flush=True)
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    with log_path.open("a", encoding="utf-8") as fh:
+        fh.write(line + "\n")
 
 
 def count_pending(ledger_path: Path = DEFAULT_LEDGER) -> list[str]:
@@ -30,37 +62,179 @@ def count_pending(ledger_path: Path = DEFAULT_LEDGER) -> list[str]:
     return PENDING_RE.findall(ledger_path.read_text(encoding="utf-8", errors="replace"))
 
 
-def build_consolidation_prompt(ledger_path: Path) -> str:
-    """Build a bounded, self-contained instruction for OpenCode (qwen4) nightly consolidation."""
+def compute_sleep_pressure(
+    ledger_path: Path = DEFAULT_LEDGER,
+    *,
+    soft_cap: int = 12,
+    max_wake_hours: float = 24.0,
+) -> dict[str, float | int]:
+    """Compute sleeping-llm style sleep pressure from pending count and ledger age."""
+    pending = count_pending(ledger_path)
+    pending_count = len(pending)
+    if pending_count == 0:
+        return {"pending": 0, "pending_pressure": 0.0, "time_pressure": 0.0, "pressure": 0.0}
+    pending_pressure = min(1.0, (pending_count / max(1, soft_cap)) ** 1.5)
+    age_hours = 0.0
+    if ledger_path.is_file():
+        age_hours = max(0.0, (time.time() - ledger_path.stat().st_mtime) / 3600.0)
+    time_pressure = min(1.0, age_hours / max(0.1, max_wake_hours))
+    pressure = round(0.7 * pending_pressure + 0.3 * time_pressure, 3)
+    return {
+        "pending": pending_count,
+        "pending_pressure": round(pending_pressure, 3),
+        "time_pressure": round(time_pressure, 3),
+        "pressure": pressure,
+    }
+
+
+def _sleep_skill_paths(skills_root: Path = SKILLS_ROOT) -> list[Path]:
+    """Return existing SKILL.md paths for nightly sleep-time recollection."""
+    return [
+        skills_root / name / "SKILL.md"
+        for name in SLEEP_RECOLLECTION_SKILLS
+        if (skills_root / name / "SKILL.md").is_file()
+    ]
+
+
+def build_consolidation_prompt(
+    ledger_path: Path,
+    batch_ids: list[str] | None = None,
+    *,
+    skills_root: Path = SKILLS_ROOT,
+) -> str:
+    """Build a bounded, self-contained instruction for OpenCode (qwen4) nightly sleep recollection."""
+    scope = (
+        f"Process ONLY these pending IDs in this batch: {', '.join(batch_ids)}. "
+        if batch_ids
+        else "Process all entries marked `status: pending`. "
+    )
+    primary_skills = [
+        str(skills_root / name / "SKILL.md")
+        for name in ("semantic-backpropagation", "aha-prompts", "skill-wiki")
+    ]
+    companion_skills = [
+        str(p)
+        for p in _sleep_skill_paths(skills_root)
+        if p.parent.name not in {"semantic-backpropagation", "aha-prompts", "skill-wiki"}
+    ]
+    companion_clause = (
+        f"Consult these companion sleep-recollection skills as needed for overlap detection, distillation, "
+        f"gating, consensus, and simplification: {', '.join(companion_skills)}. "
+        if companion_skills
+        else ""
+    )
     return (
-        f"Read {ledger_path} and C:\\Users\\user\\.skills\\aha-prompts\\SKILL.md. "
-        "For every entry marked `status: pending`, decide its proper durable home under C:\\Users\\user "
-        "(`.skills/<name>/SKILL.md`, `.rules/*.md`, `.harness/AGENTS.md`, `.harness/hooks/*.py`, `.harness/adapter.py`, "
-        "or `.harness/harness.json`) — or mark `status: rejected` if it is one-off noise. "
-        "Apply focused edits to the target files, update each processed entry in `aha_prompts.md` from "
-        "`status: pending` to `status: consolidated -> <target_path>` (preserving history), and if you modified "
-        "`.rules` or `.harness` config, run `python C:\\Users\\user\\.harness\\adapter.py --target all --apply`."
+        f"Read {ledger_path} and follow the master sleep-recollection protocol in {', '.join(primary_skills)}. "
+        + companion_clause
+        + scope
+        + "Classify every decision using the typed decision model (`ADD`, `REJECT`, `MERGE`, `SUPERSEDE`, "
+        "`EVICT_TO_HOOK`, `PRUNE`). "
+        "For `ADD`, compile genuine insights into their durable home under C:\\Users\\user "
+        "(`.skills/<name>/SKILL.md` + `HISTORY.md`, `.rules/*.md`, `.harness/AGENTS.md`, `.harness/hooks/*.py`, "
+        "`.harness/adapter.py`, or `.harness/harness.json`), updating existing skills/rules in place rather than "
+        "creating duplicates; for noise/fragments/one-offs, mark `status: rejected` with a 1-line reason. "
+        "Enforce these four decision guards strictly: "
+        "(1) Missing-context = never `ADD`: if a span is truncated, deictic ('this'/'that'), or missing its referent/rule, "
+        "mark `status: rejected` or `status: needs_review`, never `consolidated`. "
+        "(2) Global vs repo-local boundary: entries naming a single repo or 'local agents.md' must NEVER enter global "
+        "`.rules/*.md` or `.harness/AGENTS.md` (route to that repo's local docs or mark `status: needs_review`/`rejected`). "
+        "(3) No new always-on `.rules/*.md` files: route domain/eval/workflow heuristics to existing `.skills/<name>/SKILL.md` "
+        "rather than creating new `.rules/*.md` files. "
+        "(4) Dedup-first: inspect existing `.rules/*.md`, `.harness/AGENTS.md`, and `.skills/` before `ADD`; if already covered, "
+        "mark `status: rejected` (already covered) or propose `MERGE` instead of appending a duplicate. "
+        "For high-risk refactoring/pruning (`MERGE`, `SUPERSEDE`, `EVICT_TO_HOOK`, `PRUNE`), enforce fail-closed "
+        "safety: never delete an invariant without a passing replacement hook/test or an archive pointer in "
+        "`HISTORY.md`/`_superseded`; if independent 2/2 consensus or deterministic verification is unavailable in "
+        "this single-model pass, do NOT execute destructive deletion — instead mark the entry "
+        "`status: needs_review -> <target_path>` with the proposed merge/prune rationale. "
+        "Use staged graduation (`stage: 0` pending -> `stage: 1` consolidated into rule/skill -> `stage: 3` evicted "
+        "from always-on prompt once verified in a deterministic hook or adapter). "
+        "Update each processed entry in `aha_prompts.md` to `status: consolidated -> <target_path>`, "
+        "`status: needs_review -> <target_path>`, or `status: rejected` (preserving history). "
+        "Before finishing, run deterministic quality gates: `python C:\\Users\\user\\.harness\\scripts\\validate_skills.py --root C:\\Users\\user\\.skills` "
+        "if any skill changed, `pytest C:\\Users\\user\\.harness\\test_aha_capture.py -q` if capture/consolidation changed, "
+        "and `python C:\\Users\\user\\.harness\\adapter.py --target all --apply` if `.rules` or `.harness` config changed."
     )
 
 
+def _proxy_healthy(port: int = 4010) -> bool:
+    try:
+        with urlopen(f"http://127.0.0.1:{port}/health", timeout=2) as resp:
+            return resp.status == 200
+    except (OSError, URLError):
+        return False
+
+
+def _ensure_headless_proxy(
+    *,
+    port: int = 4010,
+    proxy_db: Path = DEFAULT_PROXY_DB,
+    proxy_repo: Path = DEFAULT_PROXY_REPO,
+    log_path: Path = DEFAULT_LOG,
+) -> subprocess.Popen[bytes] | None:
+    """Start rl_harness_proxy headlessly (no console window) if not already healthy."""
+    if _proxy_healthy(port):
+        return None
+    if not proxy_repo.is_dir():
+        raise FileNotFoundError(f"rl_harness_proxy repo not found: {proxy_repo}")
+    flags = (subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP) if os.name == "nt" else 0
+    proxy_log = log_path.with_name("nightly_rl_proxy.log")
+    proxy_log.parent.mkdir(parents=True, exist_ok=True)
+    log_fh = proxy_log.open("ab")
+    proc = subprocess.Popen(
+        [sys.executable, "-m", "rl_harness_proxy.cli", "--db", str(proxy_db), "serve", "--port", str(port)],
+        cwd=str(proxy_repo),
+        stdin=subprocess.DEVNULL,
+        stdout=log_fh,
+        stderr=subprocess.STDOUT,
+        creationflags=flags,
+        start_new_session=(os.name != "nt"),
+    )
+    log_fh.close()
+    for _ in range(60):
+        if _proxy_healthy(port):
+            _log(f"Started headless rl_harness_proxy on :{port} (pid={proc.pid})", log_path)
+            return proc
+        time.sleep(0.5)
+    proc.terminate()
+    raise RuntimeError(f"rl_harness_proxy failed health check on :{port}; see {proxy_log}")
+
+
+def _build_silent_task_action(
+    script_path: Path,
+    *,
+    python_exe: Path | None = None,
+    launcher_path: Path = SILENT_TASK_LAUNCHER,
+) -> tuple[str, str]:
+    """Return (execute, arguments) for a console-free Scheduled Task via pythonw + run_without_console.pyw."""
+    py = (python_exe or Path(sys.executable)).resolve()
+    pythonw = py.with_name("pythonw.exe")
+    gui_py = pythonw if pythonw.is_file() else py
+    if launcher_path.is_file() and gui_py.name.lower() == "pythonw.exe":
+        payload = json.dumps(
+            {"executable": str(py), "arguments": f'"{script_path}"'},
+            separators=(",", ":"),
+        ).encode("utf-8")
+        token = base64.urlsafe_b64encode(payload).decode("ascii")
+        return str(gui_py), f'"{launcher_path}" {token}'
+    return str(gui_py), f'"{script_path}"'
+
+
 def install_scheduled_task(time_hhmm: str = "02:30") -> int:
-    """Register a daily Windows Scheduled Task to run nightly_aha_consolidate.py."""
+    """Register a console-free daily Windows Scheduled Task to run nightly_aha_consolidate.py."""
     script_path = Path(__file__).resolve()
-    cmd = f'"{sys.executable}" "{script_path}"'
+    exe, args = _build_silent_task_action(script_path)
+    ps_exe = exe.replace("'", "''")
+    ps_args = args.replace("'", "''")
+    ps_cmd = (
+        f"$action = New-ScheduledTaskAction -Execute '{ps_exe}' -Argument '{ps_args}'; "
+        f"$trigger = New-ScheduledTaskTrigger -Daily -At '{time_hhmm}'; "
+        f"$settings = New-ScheduledTaskSettingsSet -StartWhenAvailable; "
+        f"Register-ScheduledTask -TaskName '{TASK_NAME}' -Action $action -Trigger $trigger "
+        f"-Settings $settings -Force | Out-Null"
+    )
     proc = subprocess.run(
-        [
-            "schtasks",
-            "/Create",
-            "/TN",
-            TASK_NAME,
-            "/SC",
-            "DAILY",
-            "/ST",
-            time_hhmm,
-            "/TR",
-            cmd,
-            "/F",
-        ],
+        ["powershell", "-NoProfile", "-NonInteractive", "-Command", ps_cmd],
         capture_output=True,
         text=True,
         check=False,
@@ -68,7 +242,7 @@ def install_scheduled_task(time_hhmm: str = "02:30") -> int:
     if proc.returncode != 0:
         print(f"ERROR registering task {TASK_NAME}: {proc.stderr or proc.stdout}", file=sys.stderr)
         return proc.returncode
-    print(f"Installed scheduled task {TASK_NAME} at {time_hhmm} daily -> {cmd}")
+    print(f"Installed silent scheduled task {TASK_NAME} at {time_hhmm} daily -> {exe} {args}")
     return 0
 
 
@@ -78,11 +252,12 @@ def harvest_unreviewed_rollouts(
     proxy_db: Path = DEFAULT_PROXY_DB,
     proxy_repo: Path = DEFAULT_PROXY_REPO,
     limit: int = 500,
+    log_path: Path = DEFAULT_LOG,
 ) -> None:
     """Harvest 'aha' spans from unreviewed rl_harness_proxy rollouts (tagging aha_reviewed=1)."""
     if not proxy_db.is_file() or not proxy_repo.is_dir():
         return
-    subprocess.run(
+    proc = subprocess.run(
         [
             sys.executable,
             "-m",
@@ -101,6 +276,10 @@ def harvest_unreviewed_rollouts(
         check=False,
         timeout=120,
     )
+    if proc.stdout.strip():
+        _log(f"aha-harvest: {proc.stdout.strip()}", log_path)
+    if proc.returncode != 0 and proc.stderr.strip():
+        _log(f"aha-harvest stderr (rc={proc.returncode}): {proc.stderr.strip()}", log_path)
 
 
 def run_consolidation(
@@ -109,49 +288,72 @@ def run_consolidation(
     model: str = "rl-proxy/qwen4-9b",
     proxy_url: str = "http://127.0.0.1:4010",
     dry_run: bool = False,
-    timeout_s: int = 3600,
+    batch_size: int = 15,
+    max_batches: int = 10,
+    timeout_s: int = 600,
+    log_path: Path = DEFAULT_LOG,
 ) -> int:
-    """Harvest unreviewed rollouts and run OpenCode headless consolidation when pending entries exist."""
+    """Harvest unreviewed rollouts and run OpenCode headless consolidation in bounded batches."""
     if not dry_run:
-        harvest_unreviewed_rollouts(ledger_path=ledger_path)
+        harvest_unreviewed_rollouts(ledger_path=ledger_path, log_path=log_path)
     pending = count_pending(ledger_path)
     if not pending:
-        print(f"No pending entries in {ledger_path}; nothing to consolidate.")
+        _log(f"No pending entries in {ledger_path}; nothing to consolidate.", log_path)
         return 0
 
-    print(f"Found {len(pending)} pending aha_prompts entries: {', '.join(pending)}")
+    pressure = compute_sleep_pressure(ledger_path)
+    _log(
+        f"Found {len(pending)} pending aha_prompts entries "
+        f"(sleep_pressure={pressure['pressure']:.3f}): {', '.join(pending[:10])}"
+        + (" ..." if len(pending) > 10 else ""),
+        log_path,
+    )
     if dry_run:
         return 0
 
-    launcher = Path.home() / "models" / "launch-opencode-rl.bat"
-    if launcher.is_file():
-        subprocess.run(
-            ["cmd.exe", "/c", str(launcher), "--profile", "upstream", "--workdir", str(HARNESS_ROOT)],
-            cwd=str(HARNESS_ROOT),
-            check=False,
-            timeout=120,
-        )
-
+    spawned_proxy = _ensure_headless_proxy(log_path=log_path)
     opencode_cmd = Path.home() / "AppData" / "Roaming" / "npm" / "opencode.cmd"
     bin_path = str(opencode_cmd if opencode_cmd.is_file() else "opencode")
-    prompt = build_consolidation_prompt(ledger_path)
     env = {**os.environ, "RL_PROXY_URL": proxy_url}
 
-    proc = subprocess.run(
-        [bin_path, "run", "--standalone", "--auto", "-m", model, prompt],
-        cwd=str(HARNESS_ROOT),
-        env=env,
-        stdin=subprocess.DEVNULL,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        timeout=timeout_s,
-    )
-    print(proc.stdout)
-    if proc.stderr:
-        print(proc.stderr, file=sys.stderr)
-    return proc.returncode
+    last_rc = 0
+    try:
+        for batch_idx in range(max_batches):
+            current_pending = count_pending(ledger_path)
+            if not current_pending:
+                break
+            batch = current_pending[: max(1, batch_size)]
+            prompt = build_consolidation_prompt(ledger_path, batch)
+            _log(f"Batch {batch_idx + 1}: running opencode on {len(batch)} entries ({batch[0]}..{batch[-1]})", log_path)
+            proc = subprocess.run(
+                [bin_path, "run", "--standalone", "--auto", "-m", model, prompt],
+                cwd=str(HARNESS_ROOT),
+                env=env,
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=timeout_s,
+            )
+            _log(f"Batch {batch_idx + 1} finished rc={proc.returncode}", log_path)
+            if proc.stdout.strip():
+                _log(f"stdout: {proc.stdout.strip()[:1200]}", log_path)
+            if proc.stderr.strip():
+                _log(f"stderr: {proc.stderr.strip()[:1200]}", log_path)
+            if proc.returncode != 0:
+                last_rc = proc.returncode
+                break
+            # Stop if the batch made no progress to avoid spinning
+            after_pending = count_pending(ledger_path)
+            if len(after_pending) >= len(current_pending):
+                _log("Batch made no progress on pending count; stopping.", log_path)
+                break
+    finally:
+        if spawned_proxy is not None:
+            spawned_proxy.terminate()
+            _log(f"Stopped headless rl_harness_proxy (pid={spawned_proxy.pid})", log_path)
+    return last_rc
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -159,6 +361,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--ledger", type=Path, default=DEFAULT_LEDGER)
     ap.add_argument("--model", default="rl-proxy/qwen4-9b")
     ap.add_argument("--proxy-url", default="http://127.0.0.1:4010")
+    ap.add_argument("--batch-size", type=int, default=15)
+    ap.add_argument("--max-batches", type=int, default=10)
+    ap.add_argument("--timeout", type=int, default=600)
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--install-task", action="store_true")
     ap.add_argument("--time", default="02:30", help="Daily HH:MM schedule for --install-task")
@@ -171,6 +376,9 @@ def main(argv: list[str] | None = None) -> int:
         model=args.model,
         proxy_url=args.proxy_url,
         dry_run=args.dry_run,
+        batch_size=args.batch_size,
+        max_batches=args.max_batches,
+        timeout_s=args.timeout,
     )
 
 

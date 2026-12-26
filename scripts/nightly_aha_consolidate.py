@@ -776,6 +776,20 @@ def run_consolidation(
     """Harvest unreviewed rollouts and run reranked, temperature-sampled batches under a hard wall cap."""
     if not dry_run:
         harvest_unreviewed_rollouts(ledger_path=ledger_path, log_path=log_path)
+        try:
+            harness_root = str(Path(__file__).resolve().parent.parent)
+            if harness_root not in sys.path:
+                sys.path.insert(0, harness_root)
+            from scripts.daily_whitelist_digest import scan_whitelist_deltas
+
+            digest = scan_whitelist_deltas()
+            _log(
+                f"daily-digest: scanned={digest['files_recent_scanned']} changed={digest['files_changed']} "
+                f"unfetched_arxiv={len(digest['leads']['arxiv_unfetched'])}",
+                log_path,
+            )
+        except Exception as exc:
+            _log(f"daily-digest skipped ({type(exc).__name__}: {exc})", log_path)
     raw_pending = parse_pending_entries(ledger_path)
     if not raw_pending:
         _log(f"No pending entries in {ledger_path}; nothing to consolidate.", log_path)

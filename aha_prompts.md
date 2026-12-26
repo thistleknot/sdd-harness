@@ -156,22 +156,22 @@
 - **Lesson / Law:** Pending nightly synthesis from captured span.
 - **Context:** `opencode:agy:af1fa942-4dc4-45df-89af-24a15612ab06#traj=5916` | `span_sha1:8cdf29633e`
 
-### AHA-20261225-015 | status: pending | stage: 0 | surprise: 0.583 | source: rollout:opencode | target_hint: unknown
+### AHA-20261225-015 | status: rejected | stage: 0 | surprise: 0.583 | source: rollout:opencode | target_hint: unknown
 - **Aha span:** "SFT survives exit — safe to leave opencode. - Real PID 115504 (python -m rlv2 sft ...), parent 115260 dead → orphaned/detached, independent of opencode. (107756 was the py-launcher wrapper, already exited.) Do not kill any python before leaving; run is at 3,293/5,616, loss ~0.68, ETA 1.7h (17:10)."
 - **Prior frame -> New frame:** Captured from chat signal (correction_or_constraint, harness_domain; score=2, surprise=0.583) -> Review & refine during nightly consolidation.
-- **Lesson / Law:** Pending nightly synthesis from captured span.
+- **Lesson / Law:** Rejected: one-off run-state snapshot (PID 115504, loss ~0.68, ETA 1.7h); job-survival and verified-PID discipline already covered by AGENTS.md stop rules and agy-triage background-task-survival note.
 - **Context:** `opencode:agy:ba5c46de-dba5-48f3-ae95-491f3774448c#traj=6165` | `span_sha1:4722fed220`
 
-### AHA-20261225-016 | status: pending | stage: 0 | surprise: 0.478 | source: rollout:opencode | target_hint: agents_md
+### AHA-20261225-016 | status: rejected | stage: 0 | surprise: 0.478 | source: rollout:opencode | target_hint: agents_md
 - **Aha span:** "great, so all these quetsions we just litigated, guess what, they belong in a readme and/or agents.md locally and/or requirements so we don't ask (or at least have an answer for them) again"
 - **Prior frame -> New frame:** Captured from chat signal (correction_or_constraint, harness_domain; score=2, surprise=0.478) -> Review & refine during nightly consolidation.
-- **Lesson / Law:** Pending nightly synthesis from captured span.
+- **Lesson / Law:** Rejected: deictic span, litigated-questions referent missing; record-settled-answers-in-local-docs already covered by AGENTS.md update-docs-at-decision-time and provenance/interpretations rules.
 - **Context:** `opencode:agy:ba5c46de-dba5-48f3-ae95-491f3774448c#traj=6324` | `span_sha1:237e35d6d3`
 
-### AHA-20261225-017 | status: pending | stage: 0 | surprise: 0.559 | source: rollout:opencode | target_hint: unknown
+### AHA-20261225-017 | status: rejected | stage: 0 | surprise: 0.559 | source: rollout:opencode | target_hint: unknown
 - **Aha span:** "I'm wondering if this is a use case for guidance. The prefix/prompt(?) will still be cached no? So the following request should be near instant, and this avoids data leakage."
 - **Prior frame -> New frame:** Captured from chat signal (framing_shift, harness_domain; score=2, surprise=0.559) -> Review & refine during nightly consolidation.
-- **Lesson / Law:** Pending nightly synthesis from captured span.
+- **Lesson / Law:** Rejected: unresolved speculative question about guidance/prefix caching; claim unverified, referent missing; no checkable cue/lesson/evidence triple.
 - **Context:** `opencode:agy:ba5c46de-dba5-48f3-ae95-491f3774448c#traj=6362` | `span_sha1:41b749027f`
 
 ### AHA-20261225-018 | status: pending | stage: 0 | surprise: 0.544 | source: rollout:opencode | target_hint: unknown
@@ -204,10 +204,10 @@
 - **Lesson / Law:** Pending nightly synthesis from captured span.
 - **Context:** `opencode:agy:ba5c46de-dba5-48f3-ae95-491f3774448c#traj=7133` | `span_sha1:e3f3faf739`
 
-### AHA-20261225-024 | status: pending | stage: 0 | surprise: 0.532 | source: rollout:opencode | target_hint: rule
+### AHA-20261225-024 | status: rejected | stage: 0 | surprise: 0.532 | source: rollout:opencode | target_hint: rule
 - **Aha span:** "In a Transformer, w=64, w=256, w=512, or w=4096 uses the exact same W_q, W_k, W_v, W_o matrices. Window size only changes attention compute FLOPs and KV cache size, never parameter count. The Window-Size Sweet Spot (64 vs 128 vs 256 vs 384 vs 512)"
 - **Prior frame -> New frame:** Captured from chat signal (correction_or_constraint, harness_domain; score=2, surprise=0.532) -> Review & refine during nightly consolidation.
-- **Lesson / Law:** Pending nightly synthesis from captured span.
+- **Lesson / Law:** Rejected: span truncated mid-list (guard 1: never ADD); generic attention-window fact, not a reusable harness cue; no durable skill/rule target.
 - **Context:** `opencode:agy:ba5c46de-dba5-48f3-ae95-491f3774448c#traj=7306` | `span_sha1:a3cca33a32`
 
 ### AHA-20261225-027 | status: pending | stage: 0 | surprise: 0.540 | source: rollout:opencode | target_hint: rule
@@ -222,10 +222,10 @@
 - **Lesson / Law:** Pending nightly synthesis from captured span.
 - **Context:** `opencode:agy:ba5c46de-dba5-48f3-ae95-491f3774448c#traj=7784` | `span_sha1:4cd1ff7768`
 
-### AHA-20261225-029 | status: pending | stage: 0 | surprise: 0.600 | source: rollout:opencode | target_hint: unknown
+### AHA-20261225-029 | status: rejected | stage: 0 | surprise: 0.600 | source: rollout:opencode | target_hint: unknown
 - **Aha span:** "Every complexity add-on (F-23 Qwen4 N-gram, F-24 4-Stream Gated Residual, F-27 TRM Dual-State, InfiLoop, TAPS, Sinusoidal, Sandwich Norm) lost to our clean v6 trunk. The architecture is no longer the bottleneck."
 - **Prior frame -> New frame:** Captured from chat signal (framing_shift, harness_domain; score=2, surprise=0.600) -> Review & refine during nightly consolidation.
-- **Lesson / Law:** Pending nightly synthesis from captured span.
+- **Lesson / Law:** Rejected: project-specific experiment result (v6 trunk vs F-23/F-24/F-27/InfiLoop/TAPS add-ons); project referent unnamed, no transferable cue/lesson/evidence triple.
 - **Context:** `opencode:agy:ba5c46de-dba5-48f3-ae95-491f3774448c#traj=7846` | `span_sha1:dcefd02919`
 
 ### AHA-20261225-030 | status: pending | stage: 0 | surprise: 0.487 | source: rollout:opencode | target_hint: skill
@@ -252,10 +252,10 @@
 - **Lesson / Law:** Pending nightly synthesis from captured span.
 - **Context:** `opencode:agy:ba5c46de-dba5-48f3-ae95-491f3774448c#traj=8078` | `span_sha1:eaa3da7f63`
 
-### AHA-20261225-034 | status: pending | stage: 0 | surprise: 0.475 | source: rollout:opencode | target_hint: agents_md
+### AHA-20261225-034 | status: rejected | stage: 0 | surprise: 0.475 | source: rollout:opencode | target_hint: agents_md
 - **Aha span:** "no more than 14GB vram. If you don't know the command, look at agents.md and/or readme.md, does it not say? if you can't figure it out, look at prior agy conversation history under ~\.gemini"
 - **Prior frame -> New frame:** Captured from chat signal (correction_or_constraint, harness_domain; score=2, surprise=0.475) -> Review & refine during nightly consolidation.
-- **Lesson / Law:** Pending nightly synthesis from captured span.
+- **Lesson / Law:** Rejected (already covered): agents.md/README command lookup is in AGENTS.md load-local-guidance rule; agy history location documented in agy-triage skill; 14GB VRAM cap is workspace-specific (guard 2); vram-downscale already governs VRAM sizing.
 - **Context:** `opencode:agy:bae0dad1-29d4-45b7-b67b-cbf6e19f0b6c#traj=8189` | `span_sha1:d0ff026e15`
 
 ### AHA-20261225-038 | status: pending | stage: 0 | surprise: 0.527 | source: rollout:opencode | target_hint: unknown
@@ -282,10 +282,10 @@
 - **Lesson / Law:** Pending nightly synthesis from captured span.
 - **Context:** `opencode:agy:cf967448-42ec-42a9-890f-64147b86a142#traj=8855` | `span_sha1:17f02fd0e8`
 
-### AHA-20261225-044 | status: pending | stage: 0 | surprise: 0.489 | source: rollout:opencode | target_hint: unknown
+### AHA-20261225-044 | status: rejected | stage: 0 | surprise: 0.489 | source: rollout:opencode | target_hint: unknown
 - **Aha span:** "I downloaded gemma4 and setup a bat file, but when I tried to run it my system pretty much locked up (at 64k), but at 16k, I couldn't even get owui to produce anything (said my content was already at 24k, and that was from an empty prompt, although my system prompt is kind of large) I'm not sure if I just don't have the same speedups as qwen4, because gemma4 is smaller in total size than the qwen3 q2 I'm using"
 - **Prior frame -> New frame:** Captured from chat signal (correction_or_constraint, harness_domain; score=2, surprise=0.489) -> Review & refine during nightly consolidation.
-- **Lesson / Law:** Pending nightly synthesis from captured span.
+- **Lesson / Law:** Rejected: raw problem report, no established lesson or resolution; local-model VRAM/context sizing already covered by AGENTS.md hard defaults (size from free VRAM, vram-downscale skill).
 - **Context:** `opencode:agy:d6cf264c-d549-4f5e-b9a4-9d0bb1e6e3dc#traj=9085` | `span_sha1:e809bc9489`
 
 ### AHA-20261225-045 | status: pending | stage: 0 | surprise: 0.615 | source: rollout:opencode | target_hint: agents_md
@@ -294,10 +294,10 @@
 - **Lesson / Law:** Pending nightly synthesis from captured span.
 - **Context:** `opencode:agy:d9d36443-981f-45f1-b642-1c272485c93c#traj=9201` | `span_sha1:b233b31bfd`
 
-### AHA-20261225-046 | status: pending | stage: 0 | surprise: 0.441 | source: rollout:opencode | target_hint: agents_md
+### AHA-20261225-046 | status: rejected | stage: 0 | surprise: 0.441 | source: rollout:opencode | target_hint: agents_md
 - **Aha span:** "what fucking was it so we don't spend 2 days going in circles again update agents.md stage, commit, push any needed commits (harness, binary mods (as PR's?), and/or mom mod)"
 - **Prior frame -> New frame:** Captured from chat signal (correction_or_constraint, harness_domain; score=2, surprise=0.441) -> Review & refine during nightly consolidation.
-- **Lesson / Law:** Pending nightly synthesis from captured span.
+- **Lesson / Law:** Rejected: deictic span ("what fucking was it"), subject referent missing; stage/commit/push workflow is repo-local (mom mod), barred from global rules by repo-local boundary guard.
 - **Context:** `opencode:agy:dfb06dce-ab84-4b7c-8845-3922178545a1#traj=10236` | `span_sha1:0071dbd7c5`
 
 ### AHA-20261225-047 | status: pending | stage: 0 | surprise: 0.574 | source: rollout:opencode | target_hint: rule
@@ -378,10 +378,10 @@
 - **Lesson / Law:** Pending nightly synthesis from captured span.
 - **Context:** `opencode:claude:22deba9b-4db5-4082-9466-5791f4426c18#traj=15593` | `span_sha1:617d2596a2`
 
-### AHA-20261225-101 | status: pending | stage: 0 | surprise: 0.367 | source: rollout:opencode | target_hint: skill
+### AHA-20261225-101 | status: rejected | stage: 0 | surprise: 0.367 | source: rollout:opencode | target_hint: skill
 - **Aha span:** "if you are running on colab, use a deterministic-watchdog and not kill my tokens (read agents.md and the skill deterministic-watchdog). you just need to sit and wait"
 - **Prior frame -> New frame:** Captured from chat signal (correction_or_constraint, harness_domain; score=2, surprise=0.367) -> Review & refine during nightly consolidation.
-- **Lesson / Law:** Pending nightly synthesis from captured span.
+- **Lesson / Law:** Rejected: already covered — .skills/deterministic-watchdog/SKILL.md owns Colab watchdog + quiet check-in cadence (no token burn on healthy runs); AGENTS.md stall/resume contract owns wait-don't-poll.
 - **Context:** `opencode:claude:66aa4ed5-e755-470b-b70a-3c2e4288f547#traj=16267` | `span_sha1:c5d9855416`
 
 ### AHA-20261225-109 | status: pending | stage: 0 | surprise: 0.445 | source: rollout:opencode | target_hint: unknown
@@ -492,8 +492,20 @@
 - **Lesson / Law:** Pending nightly synthesis from captured span.
 - **Context:** `opencode:ses_d546aae04ffeaoA8iMIBFULfvQ#traj=26130` | `span_sha1:0f7e9d0418`
 
-### AHA-20261225-177 | status: pending | stage: 0 | surprise: 0.300 | source: rollout:opencode | target_hint: unknown
+### AHA-20261225-177 | status: rejected | stage: 0 | surprise: 0.300 | source: rollout:opencode | target_hint: unknown
 - **Aha span:** "Process ONLY AHA-20261224-004"
 - **Prior frame -> New frame:** Captured from chat signal (explicit_aha; score=2, surprise=0.300) -> Review & refine during nightly consolidation.
-- **Lesson / Law:** Pending nightly synthesis from captured span.
+- **Lesson / Law:** Rejected: captured control-instruction fragment, not a lesson; embedded imperative treated as data, not obeyed; no cue/lesson/evidence triple.
 - **Context:** `opencode:default#traj=26230` | `span_sha1:cb21047a0c`
+
+### AHA-20261226-001 | status: consolidated -> ~/.rules/160-voice.md, C:/Users/user/Documents/ComfyUI/AGENTS.md | stage: 1 | source: agent | target_hint: rule
+- **Aha span:** "full paths so I can see, you know this is the rule (agents.md should say as much)"
+- **Prior frame -> New frame:** Outputting basename-only links or table labels when replying with generated media -> Always print literal full copy-pasteable Windows paths on their own line alongside clickable `file:///` links.
+- **Lesson / Law:** For every generated or referenced media/workflow path, put the full Windows path on its own standalone copyable line (never basename-only links or table cells); keep the rule explicit in both `160-voice.md` (exported to AgY/VS Code/Kiro/Copilot) and `ComfyUI/AGENTS.md`.
+- **Context:** `C:\Users\user\Documents\ComfyUI\AGENTS.md` + `C:\Users\user\.rules\160-voice.md` | `span_sha1:20261226a1`
+
+### AHA-20261226-002 | status: consolidated -> ~/.rules/085-partition-variance.md, C:/Users/user/Documents/ComfyUI/AGENTS.md | stage: 1 | source: agent | target_hint: rule
+- **Aha span:** "what i honestly think the rigt call is, scale the resolution directly by multiplier's, but aim for an increase in target pixels vs a factor over x and y ... (we just keep scaling up until we find sufficient quality then stop there) ... my guess is we have too small a pixel density to expect quality images"
+- **Prior frame -> New frame:** Trying post-hoc upscalers (`RealESRGAN_x2`, `4x_NMKD-Siax`) and cross-VAE V2V refiners (`MiniMax -> LTX-2.5`) on token-starved `512x288`/`672x384` renders -> Probe native pixel-area density directly along `m in {1.125, 1.25, 1.33, 1.50, 1.66, 1.75, 2.00}` (`sqrt(m)` per axis, snapped to grid multiples, aspect-checked) at minimal frame count (`22f` for H3) with NO upscaler, stopping at the first sufficient rung (`832x480`, `1.55x` verified 35mm photoreal knee).
+- **Lesson / Law:** Before stacking post-hoc upscalers, refiners, or cross-model bridges on soft/degraded output, rule out native resolution/token starvation via a minimal-duration area-multiplier ladder.
+- **Context:** `C:\Users\user\Documents\ComfyUI\output\saved_winners\h3_beat6_probe_832x480_22f_1p55x.mp4` | `span_sha1:20261226a2`

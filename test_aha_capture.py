@@ -15,8 +15,11 @@ from nightly_aha_consolidate import (  # noqa: E402
     compute_sleep_pressure,
     count_pending,
     has_complete_experience,
+    parse_pending_entries,
+    rerank_pending_entries,
     run_blind_challenger_for_diff,
     run_consolidation,
+    sample_batch_with_temperature,
 )
 
 
@@ -172,6 +175,142 @@ def test_run_blind_challenger_for_diff_approves_candidate_and_fails_closed(tmp_p
             if v is not None:
                 os.environ[k] = v
     assert unavail["disposition"] == "needs_review"
+
+
+def test_rerank_and_temperature_sampling_prioritizes_high_score_without_starving_tail(tmp_path: Path) -> None:
+    from datetime import datetime, timezone
+
+    skills_root = tmp_path / "skills"
+    for name, desc in (
+        ("rust-cuda", "Rust CUDA decode inference optimization and kernel parity."),
+        ("deterministic-watchdog", "Zero-token deterministic watchdog polling and stall escalation."),
+    ):
+        d = skills_root / name
+        d.mkdir(parents=True)
+        (d / "SKILL.md").write_text(f"---\nname: {name}\ndescription: {desc}\n---\n", encoding="utf-8")
+
+    ledger = tmp_path / "aha_prompts.md"
+    ledger.write_text(
+        "\n\n".join([
+            (
+                "### AHA-20261226-001 | status: pending | stage: 0 | surprise: 0.900 | source: rollout:opencode | target_hint: skill\n"
+                '- **Aha span:** "Always verify rust-cuda kernel parity in decode.py before enabling --fast-path on inference."\n'
+                "- **Lesson / Law:** Pending nightly synthesis.\n"
+                "- **Context:** `opencode:s1#traj=1`"
+            ),
+            (
+                "### AHA-20261210-002 | status: pending | stage: 0 | surprise: 0.500 | source: rollout:opencode | target_hint: unknown\n"
+                '- **Aha span:** "Remember to compare deterministic-watchdog check intervals before changing stall_limit in watchdog.py."\n'
+                "- **Lesson / Law:** Pending nightly synthesis.\n"
+                "- **Context:** `opencode:s2#traj=2`"
+            ),
+            (
+                "### AHA-20261226-003 | status: pending | stage: 0 | surprise: 0.500 | source: rollout:opencode | target_hint: unknown\n"
+                '- **Aha span:** "Remember to compare deterministic-watchdog check intervals before changing stall_limit in watchdog.py."\n'
+                "- **Lesson / Law:** Pending nightly synthesis.\n"
+                "- **Context:** `opencode:s3#traj=3`"
+            ),
+            (
+                "### AHA-20261226-004 | status: pending | stage: 0 | surprise: 0.450 | source: rollout:opencode | target_hint: unknown\n"
+                '- **Aha span:** "Keep prompt formatting concise and check local config files carefully."\n'
+                "- **Lesson / Law:** Pending nightly synthesis.\n"
+                "- **Context:** `opencode:s4#traj=4`"
+            ),
+            (
+                "### AHA-20261226-005 | status: pending | stage: 0 | surprise: 0.400 | source: rollout:opencode | target_hint: unknown\n"
+                '- **Aha span:** "Also review benchmark scripts and keep output logs clean."\n'
+                "- **Lesson / Law:** Pending nightly synthesis.\n"
+                "- **Context:** `opencode:s5#traj=5`"
+            ),
+            (
+                "### AHA-20261226-006 | status: pending | stage: 0 | surprise: 0.150 | source: rollout:opencode | target_hint: unknown\n"
+                '- **Aha span:** "that\'s interesting"\n'
+                "- **Lesson / Law:** Pending nightly synthesis.\n"
+                "- **Context:** `opencode:s6#traj=6`"
+            ),
+        ])
+        + "\n",
+        encoding="utf-8",
+    )
+
+    now_ts = datetime(2026, 12, 26, 12, 0, tzinfo=timezone.utc).timestamp()
+    entries = parse_pending_entries(ledger)
+    assert len(entries) == 6
+    ranked = rerank_pending_entries(entries, skills_root=skills_root, now_ts=now_ts, use_http=False)
+    ids = [e["id"] for e in ranked]
+    assert ids[0] == "AHA-20261226-001"
+    assert ids.index("AHA-20261210-002") < ids.index("AHA-20261226-003")
+    assert ids[-1] == "AHA-20261226-006"
+
+    greedy = sample_batch_with_temperature(ranked, batch_size=2, temperature=0.0)
+    assert [e["id"] for e in greedy] == ids[:2]
+
+    counts: dict[str, int] = {e["id"]: 0 for e in ranked}
+    for i in range(40):
+        draw = sample_batch_with_temperature(ranked, batch_size=2, temperature=0.25, seed=f"run-{i}")
+        assert len(draw) == 2
+        for e in draw:
+            counts[e["id"]] += 1
+    assert counts["AHA-20261226-001"] >= 20
+    assert sum(counts[i] for i in ids[2:]) > 0
+
+
+def test_run_consolidation_stops_cleanly_when_wall_cap_headroom_exhausted(tmp_path: Path, monkeypatch) -> None:
+    import nightly_aha_consolidate as nac
+
+    ledger = tmp_path / "aha_prompts.md"
+    ledger.write_text(
+        "\n\n".join(
+            f"### AHA-20261226-{i:03d} | status: pending | stage: 0 | surprise: 0.600 | source: rollout:opencode | target_hint: skill\n"
+            f'- **Aha span:** "Rule candidate {i} referencing script_{i}.py with --flag-{i} to avoid silent drift across turns."\n'
+            "- **Lesson / Law:** Pending nightly synthesis.\n"
+            f"- **Context:** `opencode:s#traj={i}`"
+            for i in range(1, 5)
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    clock = {"t": 100.0}
+    calls: list[str] = []
+
+    monkeypatch.setattr(nac, "harvest_unreviewed_rollouts", lambda **kwargs: None)
+    monkeypatch.setattr(nac, "_ensure_headless_proxy", lambda **kwargs: None)
+    monkeypatch.setattr(nac.time, "monotonic", lambda: clock["t"])
+
+    class FakeProc:
+        def __init__(self, cmd, **_kwargs):
+            calls.append(cmd[-1])
+            self.pid = 99999
+            self.returncode = 0
+
+        def communicate(self, timeout=None):
+            # Mark first 2 IDs rejected and push wall clock past headroom threshold.
+            txt = ledger.read_text(encoding="utf-8")
+            done = 0
+            for i in range(1, 5):
+                aid = f"AHA-20261226-{i:03d}"
+                if aid in calls[-1] and done < 2:
+                    txt = txt.replace(f"### {aid} | status: pending", f"### {aid} | status: rejected")
+                    done += 1
+            ledger.write_text(txt, encoding="utf-8")
+            clock["t"] += 1050.0
+            return "ok", ""
+
+    monkeypatch.setattr(nac.subprocess, "Popen", FakeProc)
+    rc = run_consolidation(
+        ledger_path=ledger,
+        batch_size=2,
+        max_batches=4,
+        timeout_s=420,
+        max_wall_s=1200,
+        min_batch_headroom_s=180,
+        temperature=0.0,
+        log_path=tmp_path / "run.log",
+    )
+    assert rc == 0
+    assert len(calls) == 1
+    assert len(count_pending(ledger)) == 2
+    assert "Wall-clock cap" in (tmp_path / "run.log").read_text(encoding="utf-8")
 
 
 def test_score_prompt_aha_filters_system_dumps_cli_echoes_and_word_boundaries() -> None:

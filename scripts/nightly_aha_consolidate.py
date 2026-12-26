@@ -10,16 +10,20 @@ from __future__ import annotations
 
 import argparse
 import base64
+import hashlib
 import json
+import math
 import os
+import random
 import re
+import sqlite3
 import subprocess
 import sys
 import time
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.error import URLError
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 
 HARNESS_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_LEDGER = HARNESS_ROOT / "aha_prompts.md"
@@ -163,37 +167,335 @@ def _sleep_skill_paths(skills_root: Path = SKILLS_ROOT) -> list[Path]:
     ]
 
 
+_ENTRY_SPLIT_RE = re.compile(r"(?m)(?=^###\s+AHA-\d{8}-\d{3}\b)")
+_SURPRISE_RE = re.compile(r"\bsurprise:\s*([0-9]+(?:\.[0-9]+)?)")
+_TARGET_HINT_RE = re.compile(r"\btarget_hint:\s*([A-Za-z0-9_/-]+)")
+_SPAN_QUOTED_RE = re.compile(r'-\s*\*\*Aha span:\*\*\s*"(.*?)"', re.DOTALL)
+_SPAN_LINE_RE = re.compile(r"-\s*\*\*Aha span:\*\*\s*(.+)")
+_TOKEN_RE = re.compile(r"[a-z0-9_]{3,}")
+_ANCHOR_RE = re.compile(
+    r"(?:\.(?:py|md|toml|json|yaml|yml|ts|js|sh|ps1)\b|--[a-z0-9-]+|[\\/]|[a-z0-9]+_[a-z0-9]+)",
+    re.IGNORECASE,
+)
+_BARE_DEICTIC_RE = re.compile(r"^\s*(?:that's|this is|if not|see what i mean)\b", re.IGNORECASE)
+_STOPWORDS = frozenset({
+    "the", "and", "for", "with", "that", "this", "from", "into", "when", "use",
+    "not", "are", "should", "have", "has", "was", "were", "but", "can", "will",
+    "just", "like", "you", "your", "our", "all", "its", "any", "more", "about",
+})
+_SKILL_CATALOG_CACHE: dict[Path, list[tuple[str, str, str]]] = {}
+
+
+def _kill_process_tree(proc: subprocess.Popen) -> None:
+    """Terminate a process and all descendants (critical on Windows for cmd.exe -> opencode.exe)."""
+    try:
+        if os.name == "nt":
+            subprocess.run(
+                ["taskkill", "/T", "/F", "/PID", str(proc.pid)],
+                capture_output=True,
+                check=False,
+                timeout=15,
+            )
+        else:
+            proc.terminate()
+    except (OSError, subprocess.SubprocessError):
+        pass
+    try:
+        proc.wait(timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
+def parse_pending_entries(ledger_path: Path = DEFAULT_LEDGER) -> list[dict]:
+    """Parse all ``status: pending`` AHA-* entries with metadata and verbatim raw blocks."""
+    if not ledger_path.is_file():
+        return []
+    text = ledger_path.read_text(encoding="utf-8", errors="replace")
+    entries: list[dict] = []
+    for block in _ENTRY_SPLIT_RE.split(text):
+        match = PENDING_RE.match(block)
+        if not match:
+            continue
+        entry_id = match.group(1)
+        header = block.splitlines()[0]
+        surprise_m = _SURPRISE_RE.search(header)
+        hint_m = _TARGET_HINT_RE.search(header)
+        span_m = _SPAN_QUOTED_RE.search(block) or _SPAN_LINE_RE.search(block)
+        ctx_m = _EXPERIENCE_CONTEXT_RE.search(block)
+        entries.append({
+            "id": entry_id,
+            "date_str": entry_id.split("-")[1],
+            "surprise": float(surprise_m.group(1)) if surprise_m else 0.5,
+            "target_hint": hint_m.group(1) if hint_m else "unknown",
+            "span": span_m.group(1).strip() if span_m else "",
+            "context": ctx_m.group(1).strip() if ctx_m else "",
+            "raw_block": block.strip(),
+        })
+    return entries
+
+
+def _load_skill_catalog(skills_root: Path) -> list[tuple[str, str, str]]:
+    """Load (name, path, description) from retrieve-skills/index.db or SKILL.md frontmatter (cached)."""
+    resolved = skills_root.resolve()
+    cached = _SKILL_CATALOG_CACHE.get(resolved)
+    if cached is not None:
+        return cached
+    catalog: list[tuple[str, str, str]] = []
+    db_path = resolved / "retrieve-skills" / "index.db"
+    if db_path.is_file():
+        try:
+            con = sqlite3.connect(db_path.as_uri() + "?mode=ro", uri=True)
+            try:
+                rows = con.execute("SELECT name, path, description FROM skills").fetchall()
+                catalog = [(str(n), str(p), str(d or "")) for n, p, d in rows]
+            finally:
+                con.close()
+        except sqlite3.Error:
+            catalog = []
+    if not catalog and resolved.is_dir():
+        for skill_md in sorted(resolved.glob("*/SKILL.md")):
+            try:
+                head = skill_md.read_text(encoding="utf-8", errors="replace")[:800]
+            except OSError:
+                continue
+            name = skill_md.parent.name
+            desc_m = re.search(r"^description:\s*(.+)$", head, re.MULTILINE)
+            desc = desc_m.group(1).strip().strip(">").strip() if desc_m else ""
+            catalog.append((name, str(skill_md), desc))
+    _SKILL_CATALOG_CACHE[resolved] = catalog
+    return catalog
+
+
+def _tokenize_terms(text: str) -> set[str]:
+    return {tok for tok in _TOKEN_RE.findall(text.lower()) if tok not in _STOPWORDS}
+
+
+def match_candidate_skills(
+    span: str,
+    *,
+    skills_root: Path = SKILLS_ROOT,
+    router_url: str = "http://127.0.0.1:8765/route",
+    top_n: int = 3,
+    use_http: bool = True,
+) -> list[dict]:
+    """Return top matching skills using lexical overlap + optional retrieve-skills /route boost."""
+    if not span.strip():
+        return []
+    catalog = _load_skill_catalog(skills_root)
+    if not catalog:
+        return []
+    span_low = span.lower()
+    q_tokens = _tokenize_terms(span_low)
+    by_name: dict[str, dict] = {}
+    for name, path, desc in catalog:
+        doc_tokens = _tokenize_terms(f"{name.replace('-', ' ')} {desc}")
+        overlap = (len(q_tokens & doc_tokens) / max(1, min(len(q_tokens), 12))) if q_tokens else 0.0
+        name_low = name.lower()
+        bonus = 0.0
+        if len(name_low) >= 4 and (name_low in span_low or name_low.replace("-", " ") in span_low):
+            bonus = 0.45
+        lex_sim = min(1.0, overlap + bonus)
+        by_name[name] = {
+            "name": name,
+            "path": path,
+            "description": desc[:160],
+            "sim": lex_sim,
+        }
+
+    if use_http and router_url:
+        try:
+            payload = json.dumps({"prompt": span}).encode("utf-8")
+            req = Request(router_url, data=payload, headers={"Content-Type": "application/json"}, method="POST")
+            with urlopen(req, timeout=1.5) as resp:
+                data = json.loads(resp.read().decode("utf-8", "replace"))
+            for item in data.get("skills") or []:
+                name = str(item.get("name") or "")
+                if not name:
+                    continue
+                margin = max(0.0, float(item.get("rerank_margin") or 0.0))
+                sem_sim = min(1.0, 0.70 + 0.06 * margin)
+                if name in by_name:
+                    by_name[name]["sim"] = max(by_name[name]["sim"], sem_sim)
+                else:
+                    by_name[name] = {
+                        "name": name,
+                        "path": str(item.get("path") or ""),
+                        "description": str(item.get("description") or "")[:160],
+                        "sim": sem_sim,
+                    }
+        except (OSError, URLError, ValueError, TypeError):
+            pass
+
+    ranked = [
+        {**item, "sim": round(float(item["sim"]), 3)}
+        for item in by_name.values()
+        if item["sim"] > 0.05
+    ]
+    ranked.sort(key=lambda item: (-item["sim"], item["name"]))
+    return ranked[: max(0, top_n)]
+
+
+def rerank_pending_entries(
+    entries: list[dict],
+    *,
+    skills_root: Path = SKILLS_ROOT,
+    now_ts: float | None = None,
+    use_http: bool = True,
+) -> list[dict]:
+    """Score and sort pending entries: 0.45*surprise + 0.30*router_match + 0.15*actionability + 0.10*age_14d."""
+    now = time.time() if now_ts is None else now_ts
+    scored: list[dict] = []
+    for entry in entries:
+        top_skills = match_candidate_skills(entry.get("span", ""), skills_root=skills_root, use_http=use_http)
+        surprise_term = min(1.0, max(0.0, float(entry.get("surprise", 0.5))))
+        top_sim = top_skills[0]["sim"] if top_skills else 0.0
+        if 0.25 <= top_sim <= 0.85:
+            router_term = max(0.4, 1.0 - abs(top_sim - 0.55) / 0.60)
+        elif top_sim > 0.85:
+            router_term = 0.55
+        elif entry.get("target_hint") in {"rule", "hook", "adapter", "agents_md"}:
+            router_term = 0.35
+        else:
+            router_term = 0.15
+
+        span = entry.get("span", "")
+        has_anchor = bool(_ANCHOR_RE.search(span))
+        not_bare_deictic = len(span) >= 80 and not (bool(_BARE_DEICTIC_RE.match(span)) and len(span) < 120)
+        actionability_term = (0.5 if has_anchor else 0.0) + (0.5 if not_bare_deictic else 0.0)
+
+        date_str = str(entry.get("date_str") or "")
+        try:
+            dt_ts = datetime.strptime(date_str, "%Y%m%d").replace(tzinfo=timezone.utc).timestamp()
+            days_old = max(0.0, (now - dt_ts) / 86400.0)
+        except ValueError:
+            days_old = 0.0
+        age_term = min(1.0, days_old / 14.0)
+
+        score = round(0.45 * surprise_term + 0.30 * router_term + 0.15 * actionability_term + 0.10 * age_term, 4)
+        scored.append({**entry, "rerank_score": score, "top_skills": top_skills})
+    scored.sort(key=lambda item: (-item["rerank_score"], item["id"]))
+    return scored
+
+
+def sample_batch_with_temperature(
+    ranked_entries: list[dict],
+    *,
+    batch_size: int = 5,
+    temperature: float = 0.20,
+    seed: int | str | None = None,
+) -> list[dict]:
+    """Sample batch_size entries without replacement via Gumbel-Top-k (temperature <= 0 is greedy)."""
+    k = max(1, batch_size)
+    if len(ranked_entries) <= k:
+        return list(ranked_entries)
+    if temperature <= 0:
+        return list(ranked_entries[:k])
+    if isinstance(seed, str):
+        seed_val: int | None = int(hashlib.sha1(seed.encode("utf-8")).hexdigest()[:12], 16)
+    else:
+        seed_val = seed
+    rng = random.Random(seed_val)
+    keyed: list[tuple[float, dict]] = []
+    for entry in ranked_entries:
+        u = min(1.0 - 1e-12, max(1e-12, rng.random()))
+        gumbel = -math.log(-math.log(u))
+        key = (float(entry.get("rerank_score", 0.0)) / float(temperature)) + gumbel
+        keyed.append((key, entry))
+    keyed.sort(key=lambda pair: pair[0], reverse=True)
+    chosen = [entry for _, entry in keyed[:k]]
+    chosen.sort(key=lambda item: (-float(item.get("rerank_score", 0.0)), item["id"]))
+    return chosen
+
+
+def _snapshot_rules_hashes() -> dict[str, str]:
+    """Hash .rules/*.md and harness.json so Python knows whether adapter re-export is required."""
+    hashes: dict[str, str] = {}
+    rules_dir = Path.home() / ".rules"
+    if rules_dir.is_dir():
+        for p in sorted(rules_dir.glob("*.md")):
+            hashes[str(p)] = hashlib.sha256(p.read_bytes()).hexdigest()
+    hj = HARNESS_ROOT / "harness.json"
+    if hj.is_file():
+        hashes[str(hj)] = hashlib.sha256(hj.read_bytes()).hexdigest()
+    return hashes
+
+
+def _run_post_batch_gates(*, rules_changed: bool, log_path: Path = DEFAULT_LOG) -> int:
+    """Execute deterministic quality gates in Python right after an opencode batch finishes."""
+    gates: list[tuple[str, list[str]]] = [
+        ("validate_skills", [sys.executable, str(HARNESS_ROOT / "scripts" / "validate_skills.py"), "--root", str(SKILLS_ROOT)]),
+        ("pytest_aha", [sys.executable, "-m", "pytest", str(HARNESS_ROOT / "test_aha_capture.py"), "-q"]),
+        ("adapter_instructions", [sys.executable, str(HARNESS_ROOT / "adapter.py"), "--target", "instructions"]),
+    ]
+    if rules_changed:
+        gates.append(("adapter_all", [sys.executable, str(HARNESS_ROOT / "adapter.py"), "--target", "all"]))
+        gates.append(("adapter_instructions_apply", [sys.executable, str(HARNESS_ROOT / "adapter.py"), "--target", "instructions", "--apply"]))
+    for label, cmd in gates:
+        proc = subprocess.run(cmd, cwd=str(HARNESS_ROOT), capture_output=True, text=True, check=False, timeout=180)
+        _log(f"Post-gate [{label}] rc={proc.returncode}", log_path)
+        if proc.returncode != 0:
+            detail = (proc.stderr or proc.stdout or "").strip()[:800]
+            if detail:
+                _log(f"Post-gate [{label}] detail: {detail}", log_path)
+            return proc.returncode
+    return 0
+
+
 def build_consolidation_prompt(
     ledger_path: Path,
     batch_ids: list[str] | None = None,
     *,
     skills_root: Path = SKILLS_ROOT,
+    batch_entries: list[dict] | None = None,
 ) -> str:
-    """Build a bounded, self-contained instruction for OpenCode (qwen4) nightly sleep recollection."""
+    """Build a pre-digested, bounded instruction for OpenCode (qwen4) nightly sleep recollection."""
+    if batch_entries is None and batch_ids and ledger_path.is_file():
+        wanted = set(batch_ids)
+        matched = [e for e in parse_pending_entries(ledger_path) if e["id"] in wanted]
+        if matched:
+            batch_entries = [
+                {**e, "top_skills": match_candidate_skills(e["span"], skills_root=skills_root, use_http=False)}
+                for e in matched
+            ]
+    effective_ids = batch_ids or ([e["id"] for e in batch_entries] if batch_entries else None)
     scope = (
-        f"Process ONLY these pending IDs in this batch: {', '.join(batch_ids)}. "
-        if batch_ids
+        f"Process ONLY these pending IDs in this batch: {', '.join(effective_ids)}. "
+        if effective_ids
         else "Process all entries marked `status: pending`. "
     )
-    primary_skills = [
-        str(skills_root / name / "SKILL.md")
-        for name in ("semantic-backpropagation", "aha-prompts", "skill-wiki")
-    ]
-    companion_skills = [
-        str(p)
+    primary_names = ("semantic-backpropagation", "aha-prompts", "skill-wiki")
+    companion_names = [
+        p.parent.name
         for p in _sleep_skill_paths(skills_root)
-        if p.parent.name not in {"semantic-backpropagation", "aha-prompts", "skill-wiki"}
+        if p.parent.name not in set(primary_names)
     ]
-    companion_clause = (
-        f"Consult these companion sleep-recollection skills as needed for overlap detection, distillation, "
-        f"gating, consensus, and simplification: {', '.join(companion_skills)}. "
-        if companion_skills
-        else ""
-    )
+    pre_digested_section = ""
+    if batch_entries:
+        chunks = ["--- PRE-EXTRACTED BATCH ENTRIES & TOP CANDIDATE SKILLS ---"]
+        for entry in batch_entries:
+            top_skills = entry.get("top_skills") or []
+            if top_skills:
+                skill_lines = "; ".join(
+                    f"{s['name']} (sim={s['sim']:.2f}, path={s['path']})"
+                    for s in top_skills
+                )
+            else:
+                skill_lines = "none matched"
+            score_note = f" [rerank_score={entry['rerank_score']:.4f}]" if "rerank_score" in entry else ""
+            chunks.append(f"{entry['raw_block']}\n- **Candidate skills (top 3):** {skill_lines}{score_note}")
+        rules_dir = Path.home() / ".rules"
+        if rules_dir.is_dir():
+            rule_names = sorted(p.name for p in rules_dir.glob("*.md") if not p.name.startswith("_"))
+            chunks.append(f"Existing `.rules/*.md` files: {', '.join(rule_names)}")
+        pre_digested_section = "\n\n" + "\n\n".join(chunks)
+
     return (
         EVIDENCE_BOUNDARY + " "
-        f"Read {ledger_path} and follow the master sleep-recollection protocol in {', '.join(primary_skills)}. "
-        + companion_clause
+        f"Target ledger: {ledger_path}. "
+        f"The sleep-recollection protocol from {', '.join(primary_names)}"
+        + (f" and companion skills ({', '.join(companion_names)})" if companion_names else "")
+        + " is already distilled inline below — DO NOT spend tool turns reading those protocol `SKILL.md` files, "
+        "scanning the `.skills` directory, or reading all of `aha_prompts.md`. "
         + _always_on_budget_clause()
         + scope
         + "Classify every decision using the typed decision model (`ADD`, `REJECT`, `MERGE`, `SUPERSEDE`, "
@@ -230,10 +532,11 @@ def build_consolidation_prompt(
         "from always-on prompt once verified in a deterministic hook or adapter). "
         "Update each processed entry in `aha_prompts.md` to `status: consolidated -> <target_path>`, "
         "`status: needs_review -> <target_path>`, or `status: rejected` (preserving history). "
-        "Before finishing, run deterministic quality gates: `python C:\\Users\\user\\.harness\\scripts\\validate_skills.py --root C:\\Users\\user\\.skills` "
-        "if any skill changed, `pytest C:\\Users\\user\\.harness\\test_aha_capture.py -q` if capture/consolidation changed, "
-        "`python C:\\Users\\user\\.harness\\adapter.py --target instructions` (fail-closed `ALWAYS_ON_MAX_CHARS` budget check), "
-        "and `python C:\\Users\\user\\.harness\\adapter.py --target all --apply` if `.rules` or `.harness` config changed."
+        "EFFICIENCY BOUND: Read ONLY the 1-2 specific candidate target skill/rule files you plan to update (if any), "
+        "apply minimal edits, update ONLY these batch headers in `aha_prompts.md`, and STOP immediately. "
+        "DO NOT run `validate_skills.py`, `pytest`, `adapter.py --target instructions`, `adapter.py --target all --apply`, "
+        "or `git commit` yourself — the Python runner executes those deterministic quality gates automatically right after your turn."
+        + pre_digested_section
     )
 
 
@@ -368,70 +671,162 @@ def run_consolidation(
     model: str = "rl-proxy/qwen4-9b",
     proxy_url: str = "http://127.0.0.1:4010",
     dry_run: bool = False,
-    batch_size: int = 15,
-    max_batches: int = 10,
-    timeout_s: int = 600,
+    batch_size: int = 5,
+    max_batches: int = 6,
+    timeout_s: int = 420,
+    max_wall_s: int = 1200,
+    min_batch_headroom_s: int = 180,
+    temperature: float = 0.20,
+    seed: str | None = None,
     log_path: Path = DEFAULT_LOG,
 ) -> int:
-    """Harvest unreviewed rollouts and run OpenCode headless consolidation in bounded batches."""
+    """Harvest unreviewed rollouts and run reranked, temperature-sampled batches under a hard wall cap."""
     if not dry_run:
         harvest_unreviewed_rollouts(ledger_path=ledger_path, log_path=log_path)
-    pending = count_pending(ledger_path)
-    if not pending:
+    raw_pending = parse_pending_entries(ledger_path)
+    if not raw_pending:
         _log(f"No pending entries in {ledger_path}; nothing to consolidate.", log_path)
         return 0
 
+    ranked = rerank_pending_entries(raw_pending, use_http=not dry_run)
     pressure = compute_sleep_pressure(ledger_path)
     _log(
-        f"Found {len(pending)} pending aha_prompts entries "
-        f"(sleep_pressure={pressure['pressure']:.3f}): {', '.join(pending[:10])}"
-        + (" ..." if len(pending) > 10 else ""),
+        f"Found {len(ranked)} pending aha_prompts entries "
+        f"(sleep_pressure={pressure['pressure']:.3f}, temp={temperature:.2f}, max_wall={max_wall_s}s)",
         log_path,
     )
     if dry_run:
+        sampled = sample_batch_with_temperature(
+            ranked, batch_size=batch_size, temperature=temperature, seed=seed
+        )
+        summary = ", ".join(
+            f"{e['id']}(score={e['rerank_score']:.3f}, sur={e['surprise']:.3f}, "
+            f"top={e['top_skills'][0]['name'] if e['top_skills'] else '-'})"
+            for e in sampled
+        )
+        _log(f"Dry-run sampled batch ({len(sampled)}/{len(ranked)}): {summary}", log_path)
         return 0
 
     spawned_proxy = _ensure_headless_proxy(log_path=log_path)
+    opencode_exe = Path.home() / "AppData" / "Roaming" / "npm" / "node_modules" / "@opencode" / "cli" / "bin" / "opencode.exe"
     opencode_cmd = Path.home() / "AppData" / "Roaming" / "npm" / "opencode.cmd"
-    bin_path = str(opencode_cmd if opencode_cmd.is_file() else "opencode")
+    bin_path = str(opencode_exe if opencode_exe.is_file() else (opencode_cmd if opencode_cmd.is_file() else "opencode"))
     env = {**os.environ, "RL_PROXY_URL": proxy_url}
 
     last_rc = 0
+    wall_start = time.monotonic()
+    attempted_ids: set[str] = set()
     try:
         for batch_idx in range(max_batches):
-            current_pending = count_pending(ledger_path)
-            if not current_pending:
+            elapsed = time.monotonic() - wall_start
+            remaining = max_wall_s - elapsed
+            if batch_idx > 0 and remaining < min_batch_headroom_s:
+                _log(
+                    f"Wall-clock cap: {remaining:.0f}s remaining (< {min_batch_headroom_s}s headroom "
+                    f"after {elapsed:.0f}s/{max_wall_s}s); leaving remaining pending entries for next temperature draw.",
+                    log_path,
+                )
                 break
-            batch = current_pending[: max(1, batch_size)]
-            prompt = build_consolidation_prompt(ledger_path, batch)
-            _log(f"Batch {batch_idx + 1}: running opencode on {len(batch)} entries ({batch[0]}..{batch[-1]})", log_path)
-            proc = subprocess.run(
-                [bin_path, "run", "--standalone", "--auto", "-m", model, prompt],
+            unattempted = [e for e in parse_pending_entries(ledger_path) if e["id"] not in attempted_ids]
+            if not unattempted:
+                break
+            ranked_left = rerank_pending_entries(unattempted, use_http=True)
+            batch_seed = f"{seed}:{batch_idx}" if seed is not None else None
+            batch_entries = sample_batch_with_temperature(
+                ranked_left, batch_size=batch_size, temperature=temperature, seed=batch_seed
+            )
+            batch_ids = [e["id"] for e in batch_entries]
+            attempted_ids.update(batch_ids)
+            before_pending_count = len(count_pending(ledger_path))
+            rules_before = _snapshot_rules_hashes()
+            prompt = build_consolidation_prompt(ledger_path, batch_ids, batch_entries=batch_entries)
+            prompt_file = log_path.parent / f"nightly_batch_{batch_idx + 1}.md"
+            prompt_file.parent.mkdir(parents=True, exist_ok=True)
+            prompt_file.write_text(prompt, encoding="utf-8")
+            short_msg = (
+                f"Execute the attached nightly consolidation instructions for ONLY these IDs: "
+                f"{', '.join(batch_ids)}. Stop immediately after applying edits and updating their headers in {ledger_path}."
+            )
+            batch_summary = ", ".join(
+                f"{e['id']}(score={e['rerank_score']:.3f}, top={e['top_skills'][0]['name'] if e['top_skills'] else '-'})"
+                for e in batch_entries
+            )
+            call_timeout = max(30, min(timeout_s, int(remaining)))
+            _log(
+                f"Batch {batch_idx + 1}: running opencode on {len(batch_ids)} entries "
+                f"[timeout={call_timeout}s, wall_rem={remaining:.0f}s]: {batch_summary}",
+                log_path,
+            )
+            t0 = time.monotonic()
+            proc = subprocess.Popen(
+                [bin_path, "run", "--standalone", "--auto", "--archived", "-m", model, "-f", str(prompt_file), short_msg],
                 cwd=str(HARNESS_ROOT),
                 env=env,
                 stdin=subprocess.DEVNULL,
-                capture_output=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
                 text=True,
                 encoding="utf-8",
                 errors="replace",
-                timeout=timeout_s,
             )
-            _log(f"Batch {batch_idx + 1} finished rc={proc.returncode}", log_path)
-            if proc.stdout.strip():
-                _log(f"stdout: {proc.stdout.strip()[:1200]}", log_path)
-            if proc.stderr.strip():
-                _log(f"stderr: {proc.stderr.strip()[:1200]}", log_path)
-            if proc.returncode != 0:
-                last_rc = proc.returncode
+            timed_out = False
+            try:
+                stdout, stderr = proc.communicate(timeout=call_timeout)
+                rc = proc.returncode
+            except subprocess.TimeoutExpired:
+                timed_out = True
+                _kill_process_tree(proc)
+                try:
+                    stdout, stderr = proc.communicate(timeout=5)
+                except (OSError, subprocess.SubprocessError):
+                    stdout, stderr = "", ""
+                rc = 124
+            batch_elapsed = time.monotonic() - t0
+            after_pending_count = len(count_pending(ledger_path))
+            progressed = after_pending_count < before_pending_count
+
+            if timed_out:
+                _log(
+                    f"Batch {batch_idx + 1} timed out after {batch_elapsed:.0f}s "
+                    f"(process tree killed; pending {before_pending_count}->{after_pending_count}).",
+                    log_path,
+                )
+                last_rc = 0 if progressed else 124
+            else:
+                _log(
+                    f"Batch {batch_idx + 1} finished rc={rc} in {batch_elapsed:.0f}s "
+                    f"(pending {before_pending_count}->{after_pending_count})",
+                    log_path,
+                )
+                if stdout and stdout.strip():
+                    _log(f"stdout: {stdout.strip()[:1200]}", log_path)
+                if stderr and stderr.strip():
+                    _log(f"stderr: {stderr.strip()[:1200]}", log_path)
+                if rc != 0:
+                    last_rc = rc
+
+            if progressed and ledger_path.resolve() == DEFAULT_LEDGER.resolve():
+                rules_changed = _snapshot_rules_hashes() != rules_before
+                gate_rc = _run_post_batch_gates(rules_changed=rules_changed, log_path=log_path)
+                if gate_rc != 0:
+                    last_rc = gate_rc
+                    break
+
+            if timed_out:
+                if time.monotonic() - wall_start >= max_wall_s - min_batch_headroom_s:
+                    break
+                if not progressed:
+                    _log("Timed-out batch made no progress on pending count; stopping.", log_path)
+                    break
+                continue
+            if rc != 0:
                 break
-            # Stop if the batch made no progress to avoid spinning
-            after_pending = count_pending(ledger_path)
-            if len(after_pending) >= len(current_pending):
+            if not progressed:
                 _log("Batch made no progress on pending count; stopping.", log_path)
                 break
     finally:
         if spawned_proxy is not None:
-            spawned_proxy.terminate()
+            _kill_process_tree(spawned_proxy)
             _log(f"Stopped headless rl_harness_proxy (pid={spawned_proxy.pid})", log_path)
     return last_rc
 
@@ -485,9 +880,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--ledger", type=Path, default=DEFAULT_LEDGER)
     ap.add_argument("--model", default="rl-proxy/qwen4-9b")
     ap.add_argument("--proxy-url", default="http://127.0.0.1:4010")
-    ap.add_argument("--batch-size", type=int, default=15)
-    ap.add_argument("--max-batches", type=int, default=10)
-    ap.add_argument("--timeout", type=int, default=600)
+    ap.add_argument("--batch-size", type=int, default=5)
+    ap.add_argument("--max-batches", type=int, default=6)
+    ap.add_argument("--timeout", type=int, default=420)
+    ap.add_argument("--max-wall-seconds", type=int, default=1200)
+    ap.add_argument("--temperature", type=float, default=0.20)
+    ap.add_argument("--seed", default=None, help="Optional RNG seed for reproducible temperature sampling")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--install-task", action="store_true")
     ap.add_argument("--time", default="02:30", help="Daily HH:MM schedule for --install-task")
@@ -518,6 +916,9 @@ def main(argv: list[str] | None = None) -> int:
         batch_size=args.batch_size,
         max_batches=args.max_batches,
         timeout_s=args.timeout,
+        max_wall_s=args.max_wall_seconds,
+        temperature=args.temperature,
+        seed=args.seed,
     )
 
 

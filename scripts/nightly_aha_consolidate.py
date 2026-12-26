@@ -335,14 +335,92 @@ def match_candidate_skills(
     return ranked[: max(0, top_n)]
 
 
+def score_entries_with_embeddings(
+    entries: list[dict],
+    *,
+    ledger_path: Path = DEFAULT_LEDGER,
+    embed_model: str = "embeddinggemma:300m",
+    ollama_url: str = "http://127.0.0.1:11434",
+    max_samples: int = 80,
+    persist_cache: bool = False,
+    embed_fn=None,
+    log_path: Path = DEFAULT_LOG,
+) -> dict[str, float]:
+    """Compute dense cosine-margin scores over a recency-biased sample via Ollama embeddings.
+
+    Reuses ``eval.memory.salience_eval`` and ``scripts.memory_atom_dataset`` so
+    lexical/regex capture stays active alongside dense ranking (R6). Runs
+    sequentially and discards embeddings after scoring by default
+    (``persist_cache=False``) — no permanent vector index to maintain.
+    Fails open to ``{}`` if prototypes or Ollama are unavailable.
+    """
+    if not entries:
+        return {}
+    import math
+    import sys
+
+    harness_root = str(Path(__file__).resolve().parent.parent)
+    if harness_root not in sys.path:
+        sys.path.insert(0, harness_root)
+
+    try:
+        from eval.memory.salience_eval import _cosine, _fetch_ollama_embeddings
+        from scripts.memory_atom_dataset import parse_all_aha_entries
+
+        resolved = parse_all_aha_entries(ledger_path)
+        pos_texts = [e["aha_span"] for e in resolved if e["status"] == "consolidated" and e.get("aha_span")]
+        neg_texts = [e["aha_span"] for e in resolved if e["status"] == "rejected" and e.get("aha_span")]
+        if not pos_texts or not neg_texts:
+            return {}
+
+        if max_samples > 0 and len(entries) > max_samples:
+            by_recency = sorted(entries, key=lambda e: (str(e.get("date_str") or ""), e["id"]), reverse=True)
+            recent_keep = max(1, (max_samples * 3) // 4)
+            selected = by_recency[:recent_keep]
+            older_pool = by_recency[recent_keep:]
+            rem = max_samples - len(selected)
+            if rem > 0 and older_pool:
+                stride = max(1, len(older_pool) / rem)
+                selected.extend(older_pool[int(i * stride)] for i in range(min(rem, len(older_pool))))
+        else:
+            selected = list(entries)
+
+        if embed_fn is None:
+            cache_path = None
+            if persist_cache:
+                safe_model = re.sub(r"[^a-zA-Z0-9._-]+", "_", embed_model)
+                cache_path = Path(__file__).resolve().parent.parent / ".tmp" / "universal-memory-adapter" / f"embed_cache_{safe_model}.json"
+            embed_fn = lambda texts: _fetch_ollama_embeddings(
+                texts, model=embed_model, ollama_url=ollama_url, cache_path=cache_path, batch_size=8
+            )
+
+        q_texts = [e.get("span", "") for e in selected]
+        embs = embed_fn(pos_texts + neg_texts + q_texts)
+        pos_embs = embs[: len(pos_texts)]
+        neg_embs = embs[len(pos_texts) : len(pos_texts) + len(neg_texts)]
+        q_embs = embs[len(pos_texts) + len(neg_texts) :]
+
+        out: dict[str, float] = {}
+        for entry, qe in zip(selected, q_embs):
+            pos_sim = max((_cosine(qe, pe) for pe in pos_embs), default=0.0)
+            neg_sim = max((_cosine(qe, ne) for ne in neg_embs), default=0.0)
+            margin = pos_sim - neg_sim
+            out[entry["id"]] = round(1.0 / (1.0 + math.exp(-6.0 * margin)), 4)
+        return out
+    except Exception as exc:
+        _log(f"Embedding rerank skipped ({type(exc).__name__}: {exc}); using lexical rerank.", log_path)
+        return {}
+
+
 def rerank_pending_entries(
     entries: list[dict],
     *,
     skills_root: Path = SKILLS_ROOT,
     now_ts: float | None = None,
     use_http: bool = True,
+    embed_scores: dict[str, float] | None = None,
 ) -> list[dict]:
-    """Score and sort pending entries: 0.45*surprise + 0.30*router_match + 0.15*actionability + 0.10*age_14d."""
+    """Score and sort pending entries; optionally blends dense embedding cosine-margin (R6)."""
     now = time.time() if now_ts is None else now_ts
     scored: list[dict] = []
     for entry in entries:
@@ -371,8 +449,20 @@ def rerank_pending_entries(
             days_old = 0.0
         age_term = min(1.0, days_old / 14.0)
 
-        score = round(0.45 * surprise_term + 0.30 * router_term + 0.15 * actionability_term + 0.10 * age_term, 4)
-        scored.append({**entry, "rerank_score": score, "top_skills": top_skills})
+        embed_val = embed_scores.get(entry["id"]) if embed_scores else None
+        if embed_val is not None:
+            score = round(
+                0.35 * surprise_term
+                + 0.25 * float(embed_val)
+                + 0.20 * router_term
+                + 0.12 * actionability_term
+                + 0.08 * age_term,
+                4,
+            )
+            scored.append({**entry, "rerank_score": score, "embed_score": float(embed_val), "top_skills": top_skills})
+        else:
+            score = round(0.45 * surprise_term + 0.30 * router_term + 0.15 * actionability_term + 0.10 * age_term, 4)
+            scored.append({**entry, "rerank_score": score, "top_skills": top_skills})
     scored.sort(key=lambda item: (-item["rerank_score"], item["id"]))
     return scored
 
@@ -634,7 +724,7 @@ def harvest_unreviewed_rollouts(
     ledger_path: Path = DEFAULT_LEDGER,
     proxy_db: Path = DEFAULT_PROXY_DB,
     proxy_repo: Path = DEFAULT_PROXY_REPO,
-    limit: int = 500,
+    limit: int = 200,
     log_path: Path = DEFAULT_LOG,
 ) -> None:
     """Harvest 'aha' spans from unreviewed rl_harness_proxy rollouts (tagging aha_reviewed=1)."""
@@ -678,6 +768,9 @@ def run_consolidation(
     min_batch_headroom_s: int = 180,
     temperature: float = 0.20,
     seed: str | None = None,
+    use_embeddings: bool = True,
+    embed_model: str = "embeddinggemma:300m",
+    max_embed_samples: int = 80,
     log_path: Path = DEFAULT_LOG,
 ) -> int:
     """Harvest unreviewed rollouts and run reranked, temperature-sampled batches under a hard wall cap."""
@@ -688,11 +781,23 @@ def run_consolidation(
         _log(f"No pending entries in {ledger_path}; nothing to consolidate.", log_path)
         return 0
 
-    ranked = rerank_pending_entries(raw_pending, use_http=not dry_run)
+    embed_scores = (
+        score_entries_with_embeddings(
+            raw_pending,
+            ledger_path=ledger_path,
+            embed_model=embed_model,
+            max_samples=max_embed_samples,
+            log_path=log_path,
+        )
+        if use_embeddings
+        else None
+    )
+    ranked = rerank_pending_entries(raw_pending, use_http=not dry_run, embed_scores=embed_scores)
     pressure = compute_sleep_pressure(ledger_path)
     _log(
         f"Found {len(ranked)} pending aha_prompts entries "
-        f"(sleep_pressure={pressure['pressure']:.3f}, temp={temperature:.2f}, max_wall={max_wall_s}s)",
+        f"(sleep_pressure={pressure['pressure']:.3f}, temp={temperature:.2f}, max_wall={max_wall_s}s, "
+        f"embeddings={len(embed_scores) if embed_scores else 0})",
         log_path,
     )
     if dry_run:
@@ -701,6 +806,7 @@ def run_consolidation(
         )
         summary = ", ".join(
             f"{e['id']}(score={e['rerank_score']:.3f}, sur={e['surprise']:.3f}, "
+            f"emb={e.get('embed_score', '-')}, "
             f"top={e['top_skills'][0]['name'] if e['top_skills'] else '-'})"
             for e in sampled
         )
@@ -730,7 +836,18 @@ def run_consolidation(
             unattempted = [e for e in parse_pending_entries(ledger_path) if e["id"] not in attempted_ids]
             if not unattempted:
                 break
-            ranked_left = rerank_pending_entries(unattempted, use_http=True)
+            unattempted_embed = (
+                score_entries_with_embeddings(
+                    unattempted,
+                    ledger_path=ledger_path,
+                    embed_model=embed_model,
+                    max_samples=max_embed_samples,
+                    log_path=log_path,
+                )
+                if use_embeddings
+                else None
+            )
+            ranked_left = rerank_pending_entries(unattempted, use_http=True, embed_scores=unattempted_embed)
             batch_seed = f"{seed}:{batch_idx}" if seed is not None else None
             batch_entries = sample_batch_with_temperature(
                 ranked_left, batch_size=batch_size, temperature=temperature, seed=batch_seed
@@ -886,6 +1003,13 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--max-wall-seconds", type=int, default=1200)
     ap.add_argument("--temperature", type=float, default=0.20)
     ap.add_argument("--seed", default=None, help="Optional RNG seed for reproducible temperature sampling")
+    ap.add_argument("--use-embeddings", dest="use_embeddings", action="store_true", default=True,
+                    help="Blend local Ollama embedding cosine-margin scores into rerank (default: on, R6)")
+    ap.add_argument("--no-embeddings", dest="use_embeddings", action="store_false",
+                    help="Disable embedding reranking and use lexical/router rerank only")
+    ap.add_argument("--embed-model", default="embeddinggemma:300m", help="Local Ollama embedding model for --use-embeddings")
+    ap.add_argument("--max-embed-samples", type=int, default=80,
+                    help="Max recency-biased pending entries embedded per sequential batch (discarded after scoring)")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--install-task", action="store_true")
     ap.add_argument("--time", default="02:30", help="Daily HH:MM schedule for --install-task")
@@ -919,6 +1043,9 @@ def main(argv: list[str] | None = None) -> int:
         max_wall_s=args.max_wall_seconds,
         temperature=args.temperature,
         seed=args.seed,
+        use_embeddings=args.use_embeddings,
+        embed_model=args.embed_model,
+        max_embed_samples=args.max_embed_samples,
     )
 
 

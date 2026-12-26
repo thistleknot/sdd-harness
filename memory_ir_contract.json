@@ -1,0 +1,113 @@
+{
+  "schema_version": "1.0",
+  "contract_name": "universal-memory-atom-ir",
+  "required_fields": [
+    "atom_id",
+    "scope",
+    "memory_type",
+    "cue",
+    "lesson",
+    "evidence_ptr",
+    "origin",
+    "status",
+    "counters"
+  ],
+  "scopes": [
+    "global_rule",
+    "skill",
+    "project",
+    "session"
+  ],
+  "memory_types": [
+    "profile",
+    "event",
+    "record",
+    "procedural"
+  ],
+  "statuses": [
+    "pending",
+    "consolidated",
+    "rejected",
+    "needs_review"
+  ],
+  "forbidden_trust_keys": [
+    "trust_score",
+    "confidence_trust",
+    "security_score"
+  ],
+  "rules": [
+    "R1",
+    "R2",
+    "R3",
+    "R4",
+    "R6",
+    "R8",
+    "R9",
+    "R14"
+  ],
+  "mcp_server": {
+    "name": "memory-index",
+    "type": "http",
+    "url": "http://127.0.0.1:8055/mcp"
+  },
+  "dataset_exporter": "scripts/memory_atom_dataset.py",
+  "salience_evaluator": "eval/memory/salience_eval.py",
+  "rl_v2_serialization": "Optional SFT/GRPO <mem> JSONL via scripts/memory_atom_dataset.py; white-box soft-token/Titans adapters are deferred to RL_V2.",
+  "always_on_budget_delta_chars": 0,
+  "harness_routes": {
+    "agy": {
+      "strategy": "GENERATE",
+      "target": "C:\\Users\\user\\.gemini\\config\\mcp_config.json",
+      "key": "mcpServers",
+      "reason": ""
+    },
+    "claude": {
+      "strategy": "GENERATE",
+      "target": "C:\\Users\\user\\.claude.json",
+      "key": "mcpServers",
+      "reason": ""
+    },
+    "codex": {
+      "strategy": "GENERATE",
+      "target": "C:\\Users\\user\\.codex\\config.toml",
+      "key": "mcp_servers",
+      "reason": ""
+    },
+    "copilot": {
+      "strategy": "GENERATE",
+      "target": "C:\\Users\\user\\.copilot\\mcp-config.json",
+      "key": "mcpServers",
+      "reason": ""
+    },
+    "hermes": {
+      "strategy": "GENERATE",
+      "target": "C:\\Users\\user\\AppData\\Local\\hermes\\config.yaml",
+      "key": "mcp_servers",
+      "reason": ""
+    },
+    "kiro": {
+      "strategy": "GENERATE",
+      "target": "C:\\Users\\user\\.kiro\\settings\\mcp.json",
+      "key": "mcpServers",
+      "reason": ""
+    },
+    "opencode": {
+      "strategy": "GENERATE",
+      "target": "C:\\Users\\user\\.config\\opencode\\opencode.json",
+      "key": "mcp",
+      "reason": ""
+    },
+    "pi": {
+      "strategy": "SKIP",
+      "target": null,
+      "key": null,
+      "reason": "Pi retains its installed retrieve-skills extension; no MCP config is written."
+    },
+    "vscode": {
+      "strategy": "GENERATE",
+      "target": "C:\\Users\\user\\AppData\\Roaming\\Code\\User\\mcp.json",
+      "key": "servers",
+      "reason": ""
+    }
+  }
+}

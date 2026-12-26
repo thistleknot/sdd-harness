@@ -2517,6 +2517,69 @@ def sync_instruction_plugins(*, clients: list[str] | None = None, apply: bool = 
     return 1 if failures else 0
 
 
+def build_memory_ir_contract(config: dict) -> dict:
+    """Build universal cross-harness Memory Atom IR contract from central config.
+
+    Require: ``config`` contains ``mcp_servers`` loaded from ``harness.json``.
+    Guarantee: adds zero bytes to always-on ``AGENTS.md`` or ``.rules/*.md`` budgets;
+    references the incumbent ``memory-index`` MCP server and native target routes.
+    """
+    mem_mcp = config.get("mcp_servers", {}).get("memory-index", {})
+    routes = {}
+    for target_name in sorted(TARGETS):
+        try:
+            routes[target_name] = mcp_projection_contract(target_name)
+        except KeyError:
+            routes[target_name] = {"strategy": "SKIP", "target": None, "key": None, "reason": "no MCP contract"}
+    return {
+        "schema_version": "1.0",
+        "contract_name": "universal-memory-atom-ir",
+        "required_fields": [
+            "atom_id",
+            "scope",
+            "memory_type",
+            "cue",
+            "lesson",
+            "evidence_ptr",
+            "origin",
+            "status",
+            "counters",
+        ],
+        "scopes": ["global_rule", "skill", "project", "session"],
+        "memory_types": ["profile", "event", "record", "procedural"],
+        "statuses": ["pending", "consolidated", "rejected", "needs_review"],
+        "forbidden_trust_keys": ["trust_score", "confidence_trust", "security_score"],
+        "rules": ["R1", "R2", "R3", "R4", "R6", "R8", "R9", "R14"],
+        "mcp_server": {
+            "name": "memory-index",
+            "type": mem_mcp.get("type", "http"),
+            "url": mem_mcp.get("url", ""),
+        },
+        "dataset_exporter": "scripts/memory_atom_dataset.py",
+        "salience_evaluator": "eval/memory/salience_eval.py",
+        "rl_v2_serialization": (
+            "Optional SFT/GRPO <mem> JSONL via scripts/memory_atom_dataset.py; "
+            "white-box soft-token/Titans adapters are deferred to RL_V2."
+        ),
+        "always_on_budget_delta_chars": 0,
+        "harness_routes": routes,
+    }
+
+
+def sync_memory_contract(config: dict, *, apply: bool = False, output_path: Path | None = None) -> dict:
+    """Preview or write the universal Memory Atom IR contract JSON."""
+    contract = build_memory_ir_contract(config)
+    dest = output_path or (Path(__file__).parent / "memory_ir_contract.json")
+    rendered = json.dumps(contract, indent=2) + "\n"
+    if apply:
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text(rendered, encoding="utf-8", newline="\n")
+        print(f"Wrote memory IR contract: {dest} ({len(rendered)} chars; always-on delta: 0)")
+    else:
+        print(f"Preview memory IR contract: {dest} ({len(rendered)} chars; always-on delta: 0)")
+    return contract
+
+
 TARGETS = {
     "claude": sync_claude_code,
     "opencode": sync_opencode,
@@ -2528,7 +2591,7 @@ TARGETS = {
     "vscode": sync_vscode,
     "agy": sync_agy,
 }
-OPT_IN_TARGETS = ("agents", "skills", "instructions")
+OPT_IN_TARGETS = ("agents", "skills", "instructions", "memory")
 
 
 def main():
@@ -2582,6 +2645,8 @@ def main():
             fn(config)
     elif args.target == "agents":
         sync_agents(config, apply=args.apply, clients=args.client)
+    elif args.target == "memory":
+        sync_memory_contract(config, apply=args.apply)
     elif args.target == 'skills':
         names = args.skill or config.get('skill_packages', {}).get('packages')
         if not names:

@@ -1055,3 +1055,113 @@ def test_native_projection_metadata_has_the_actual_server_key(name, key):
     contract = adapter.mcp_projection_contract(name)
     assert contract["strategy"] == "GENERATE" and contract["key"] == key
     assert Path(contract["target"]).is_absolute()
+
+
+def test_check_always_on_budget_enforces_shared_and_rules_caps():
+    import adapter
+
+    shared_at_cap = ("x" * adapter.ALWAYS_ON_MAX_CHARS).encode("utf-8")
+    shared_over = ("x" * (adapter.ALWAYS_ON_MAX_CHARS + 1)).encode("utf-8")
+    assert adapter.check_always_on_budget("claude", shared_at_cap, uses_shared=True) == (
+        True,
+        adapter.ALWAYS_ON_MAX_CHARS,
+        adapter.ALWAYS_ON_MAX_CHARS,
+    )
+    assert adapter.check_always_on_budget("claude", shared_over, uses_shared=True)[0] is False
+
+    rules_at_cap = ("y" * adapter.RULES_ALWAYS_ON_MAX_CHARS).encode("utf-8")
+    rules_over = ("y" * (adapter.RULES_ALWAYS_ON_MAX_CHARS + 1)).encode("utf-8")
+    assert adapter.check_always_on_budget("vscode", rules_at_cap, uses_shared=False) == (
+        True,
+        adapter.RULES_ALWAYS_ON_MAX_CHARS,
+        adapter.RULES_ALWAYS_ON_MAX_CHARS,
+    )
+    assert adapter.check_always_on_budget("vscode", rules_over, uses_shared=False)[0] is False
+
+    assert adapter.check_always_on_budget("vscode", b"hello world", uses_shared=False, always_on_max=5) == (
+        False,
+        11,
+        5,
+    )
+
+
+def test_sync_instructions_fails_closed_when_always_on_budget_exceeded(tmp_path, capsys):
+    import adapter
+
+    source_dir = tmp_path / "rules"
+    source_dir.mkdir()
+    (source_dir / "010-test.md").write_text(
+        "---\nharnesses: [vscode]\norder: 10\n---\n" + ("rule line\n" * 20),
+        encoding="utf-8",
+    )
+    db_path = tmp_path / "rules.db"
+    RuleStore(db_path)
+    target = tmp_path / "AppData" / "Roaming" / "Code" / "User" / "prompts" / "harness-rules.instructions.md"
+
+    rc_preview = adapter.sync_instructions(
+        clients=["vscode"],
+        apply=False,
+        source_dir=source_dir,
+        database=db_path,
+        always_on_max=50,
+    )
+    out_preview = capsys.readouterr().out
+    assert rc_preview == 1
+    assert "budget_exceeded" in out_preview
+    assert not target.exists()
+
+    rc_apply = adapter.sync_instructions(
+        clients=["vscode"],
+        apply=True,
+        source_dir=source_dir,
+        database=db_path,
+        always_on_max=50,
+    )
+    out_apply = capsys.readouterr().out
+    assert rc_apply == 1
+    assert "budget_exceeded" in out_apply
+    assert not target.exists()
+
+
+def test_instruction_cli_passes_always_on_max_only_when_specified(monkeypatch):
+    import adapter
+
+    seen = []
+    monkeypatch.setattr(adapter, "sync_instructions", lambda **kwargs: seen.append(kwargs) or 0)
+    monkeypatch.setattr(
+        "sys.argv",
+        ["adapter.py", "--target", "instructions", "--client", "claude", "--always-on-max", "5000"],
+    )
+
+    with pytest.raises(SystemExit) as exit_status:
+        adapter.main()
+
+    assert exit_status.value.code == 0
+    assert seen == [
+        {"clients": ["claude"], "apply": False, "map_baseline": False, "always_on_max": 5000}
+    ]
+
+
+def test_sync_instructions_fails_closed_on_held_out_rubric_leak(tmp_path, capsys):
+    import adapter
+
+    source_dir = tmp_path / "rules"
+    source_dir.mkdir()
+    (source_dir / "010-leak.md").write_text(
+        "---\nharnesses: [vscode]\norder: 10\n---\nRemember: the grader expects terse output.\n",
+        encoding="utf-8",
+    )
+    db_path = tmp_path / "rules.db"
+    RuleStore(db_path)
+    target = tmp_path / "AppData" / "Roaming" / "Code" / "User" / "prompts" / "harness-rules.instructions.md"
+
+    rc = adapter.sync_instructions(
+        clients=["vscode"],
+        apply=True,
+        source_dir=source_dir,
+        database=db_path,
+    )
+    out = capsys.readouterr().out
+    assert rc == 1
+    assert "rubric_leak_detected" in out
+    assert not target.exists()

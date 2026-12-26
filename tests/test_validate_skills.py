@@ -178,3 +178,40 @@ def test_cli_returns_success_when_all_skill_packages_are_valid(tmp_path: Path, c
 
     assert main(["--root", str(tmp_path)]) == 0
     assert "PASS 1 skill(s) scanned" in capsys.readouterr().out
+
+
+def test_find_orphan_skills_and_warn_orphans_cli(tmp_path: Path, capsys: pytest.CaptureFixture) -> None:
+    import sqlite3
+    from validate_skills import find_orphan_skills
+
+    store = tmp_path / "skills"
+    for name in ("routed-rule", "routed-db", "orphan-one"):
+        sf = store / name / "SKILL.md"
+        sf.parent.mkdir(parents=True)
+        sf.write_text(f"---\nname: {name}\ndescription: fixture\n---\n", encoding="utf-8")
+
+    spilled = tmp_path / "190-spilled-to-skills.md"
+    spilled.write_text(
+        "| Trigger | Skill |\n|---|---|\n| test | `routed-rule`, `missing-skill` |\n",
+        encoding="utf-8",
+    )
+    agents = tmp_path / "AGENTS.md"
+    agents.write_text("# Agents\n", encoding="utf-8")
+    db = tmp_path / "index.db"
+    conn = sqlite3.connect(db)
+    conn.execute("CREATE TABLE skills (name TEXT PRIMARY KEY)")
+    conn.execute("INSERT INTO skills VALUES ('routed-db')")
+    conn.commit()
+    conn.close()
+
+    orphans, dangling = find_orphan_skills(store, spilled_rules=spilled, agents_md=agents, router_db=db)
+    assert orphans == ["orphan-one"]
+    assert dangling == ["missing-skill"]
+
+    # Non-blocking: exit 0 on structural pass while printing WARN lines.
+    rc = main(["--root", str(store), "--warn-orphans", "--spilled-rules", str(spilled), "--router-db", str(db)])
+    out = capsys.readouterr().out
+    assert rc == 0
+    assert "WARN orphan-skill: orphan-one" in out
+    assert "WARN dangling-trigger: missing-skill" in out
+    assert "PASS 3 skill(s) scanned" in out

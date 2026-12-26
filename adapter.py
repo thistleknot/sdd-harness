@@ -134,9 +134,22 @@ HARNESS_RULES_DB = Path(__file__).parent / "instructions" / "rules.db"
 RULES_SOURCE_DIR = Path.home() / ".rules"
 SHARED_INSTRUCTIONS = Path(__file__).parent / "AGENTS.md"
 INSTRUCTION_EXPORT_DIR = Path(__file__).parent / ".tmp" / "instruction-export"
+ALWAYS_ON_MAX_CHARS = 74_000
+RULES_ALWAYS_ON_MAX_CHARS = 32_000
 VSCODE_SHIM = Path(__file__).resolve().parent / "hooks" / "vscode_shim.py"
 # SessionEnd has no VS Code equivalent; SubagentStart/Stop have no Claude-settings hooks to run.
 VSCODE_HOOK_EVENTS = ("SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "PreCompact", "Stop")
+CLAUDE_HOOK_EVENTS = frozenset({
+    "SessionStart", "SessionEnd", "UserPromptSubmit", "PreToolUse", "PostToolUse",
+    "PostToolUseFailure", "PreCompact", "Stop", "SubagentStart", "SubagentStop",
+    "Notification", "PermissionRequest",
+})
+CODEX_HOOK_EVENTS = frozenset({
+    "SessionStart", "SessionEnd", "UserPromptSubmit", "PreToolUse", "PostToolUse",
+    "PreCompact", "Stop",
+})
+_PASCAL_EVENT_RE = re.compile(r"^[A-Z][A-Za-z0-9]*$")
+INSTRUCTION_RUBRIC_LEAK_MARKERS = ("the grader expects", "rubric_criterion", "eval_verdict")
 OPENCODE_LOCAL_TIMEOUT_MS = 240000
 # OMO-slim was uninstalled 2026-11-08; it must never load from any opencode config.
 RETIRED_OPENCODE_PLUGINS = frozenset({"oh-my-opencode-slim"})
@@ -382,7 +395,70 @@ def write_server_projection(path: Path, key: str, servers: dict, *, jsonc: bool 
     return bool(harness_write.apply(changes, BACKUP_RUN))
 
 
-def ensure_global_hooks(path: Path, hooks: list[dict]) -> bool:
+def _validate_hook_entry(event: str, item: object, location: str, errors: list[str]) -> None:
+    if not isinstance(item, dict):
+        errors.append(f"{location}: hook entry for {event} must be an object")
+        return
+    if item.get("type") != "command":
+        errors.append(f"{location}: hook entry for {event} must have type='command' (got {item.get('type')!r})")
+    cmd = item.get("command")
+    if not isinstance(cmd, str) or not cmd.strip():
+        errors.append(f"{location}: hook entry for {event} must have a non-empty string command")
+    if "timeout" in item:
+        timeout = item["timeout"]
+        if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or timeout <= 0:
+            errors.append(f"{location}: hook timeout for {event} must be a positive number")
+
+
+def check_hooks(data: object, valid_events: frozenset[str] | tuple[str, ...] = CLAUDE_HOOK_EVENTS,
+                *, grouped: bool = True, events_only: set[str] | None = None) -> list[str]:
+    """Validate PascalCase hook-event schema so malformed hooks fail loudly instead of silently skipping."""
+    errors: list[str] = []
+    if not isinstance(data, dict):
+        return ["hooks config must be a JSON object"]
+    hooks = data.get("hooks")
+    if not isinstance(hooks, dict):
+        return ["hooks config must contain a 'hooks' object"]
+    allowed = set(valid_events)
+    for event, entries in hooks.items():
+        if events_only is not None and event not in events_only:
+            continue
+        if not isinstance(event, str) or not _PASCAL_EVENT_RE.match(event):
+            errors.append(f"hook event {event!r} must be PascalCase")
+            continue
+        if event not in allowed:
+            errors.append(f"unknown hook event {event!r}; valid events: {', '.join(sorted(allowed))}")
+            continue
+        if grouped:
+            groups = [entries] if isinstance(entries, dict) else entries
+            if not isinstance(groups, list):
+                errors.append(f"hooks.{event} must be a list of matcher groups")
+                continue
+            for idx, group in enumerate(groups):
+                if not isinstance(group, dict) or not isinstance(group.get("hooks"), list):
+                    errors.append(f"hooks.{event}[{idx}] must be an object containing a 'hooks' list")
+                    continue
+                for h_idx, item in enumerate(group["hooks"]):
+                    _validate_hook_entry(event, item, f"hooks.{event}[{idx}].hooks[{h_idx}]", errors)
+        else:
+            if not isinstance(entries, list):
+                errors.append(f"hooks.{event} must be a list of command hooks")
+                continue
+            for h_idx, item in enumerate(entries):
+                _validate_hook_entry(event, item, f"hooks.{event}[{h_idx}]", errors)
+    return errors
+
+
+def assert_valid_hooks(data: object, valid_events: frozenset[str] | tuple[str, ...] = CLAUDE_HOOK_EVENTS,
+                       *, grouped: bool = True, events_only: set[str] | None = None) -> None:
+    """Raise ValueError when hook configuration fails check_hooks()."""
+    errors = check_hooks(data, valid_events, grouped=grouped, events_only=events_only)
+    if errors:
+        raise ValueError("invalid hooks schema: " + "; ".join(errors))
+
+
+def ensure_global_hooks(path: Path, hooks: list[dict],
+                        *, valid_events: frozenset[str] | tuple[str, ...] = CLAUDE_HOOK_EVENTS) -> bool:
     """Append each declared hook to `path` (a Claude-format hooks JSON) unless already present.
 
     Require: `path` holds JSON(C) or is absent; each hook has event, command, optional matcher/timeout.
@@ -392,6 +468,22 @@ def ensure_global_hooks(path: Path, hooks: list[dict]) -> bool:
     Returns: True when the file was written.
     """
     import harness_write
+
+    allowed = set(valid_events)
+    declared_errors: list[str] = []
+    for idx, hook in enumerate(hooks):
+        event = hook.get("event") if isinstance(hook, dict) else None
+        if not isinstance(event, str) or not _PASCAL_EVENT_RE.match(event) or event not in allowed:
+            declared_errors.append(f"declared[{idx}]: invalid hook event {event!r}")
+            continue
+        _validate_hook_entry(
+            event,
+            {"type": "command", "command": hook.get("command"), **({"timeout": hook["timeout"]} if "timeout" in hook else {})},
+            f"declared[{idx}]",
+            declared_errors,
+        )
+    if declared_errors:
+        raise ValueError("invalid declared hooks: " + "; ".join(declared_errors))
 
     existing = harness_write.read_existing(path)
     data = harness_write.load_jsonc(existing) if existing else {}
@@ -411,6 +503,7 @@ def ensure_global_hooks(path: Path, hooks: list[dict]) -> bool:
         if matcher:
             group = {"matcher": matcher, **group}
         groups.append(group)
+    assert_valid_hooks(data, valid_events, grouped=True, events_only={h["event"] for h in hooks})
     artifact = harness_write.Artifact(path=path, text=json.dumps(data, indent=2) + "\n", mode="file")
     return bool(harness_write.apply(harness_write.plan([artifact]), BACKUP_RUN))
 
@@ -476,9 +569,10 @@ def sync_global_hooks(config: dict, harness: str) -> None:
     home = Path.home()
     paths = {"claude": [home / ".claude" / "settings.json", home / ".harness" / "claude" / "settings.json"],
              "codex": [home / ".codex" / "hooks.json"]}[harness]
+    valid_events = CODEX_HOOK_EVENTS if harness == "codex" else CLAUDE_HOOK_EVENTS
     for path in paths:
         removed = remove_retired_graphify_hooks(path)
-        state = "updated" if ensure_global_hooks(path, hooks) else "unchanged"
+        state = "updated" if ensure_global_hooks(path, hooks, valid_events=valid_events) else "unchanged"
         if removed and state == "unchanged":
             state = "cleaned"
         print(f"  {harness} global hooks: {state} {path} ({len(hooks)} declared)")
@@ -1257,7 +1351,9 @@ def sync_codex_hooks(config: dict) -> None:
                     raise RuntimeError(
                         f"{path} already has a UserPromptSubmit hook not ours "
                         f"({h.get('command')!r}); remove it or merge by hand")
-    patch = json.dumps({"hooks": {"UserPromptSubmit": [entry]}})
+    patch_obj = {"hooks": {"UserPromptSubmit": [entry]}}
+    assert_valid_hooks(patch_obj, CODEX_HOOK_EVENTS, grouped=True)
+    patch = json.dumps(patch_obj)
     artifact = harness_write.Artifact(path=path, text=patch, mode="jsonmerge")
     written = harness_write.apply(harness_write.plan([artifact]),
                                   BACKUP_RUN)
@@ -1450,7 +1546,9 @@ def sync_vscode_hooks() -> None:
         }]
         for event in VSCODE_HOOK_EVENTS
     }
-    harness_write.apply(harness_write.plan([harness_write.Artifact(hooks_json, json.dumps({"hooks": hooks}, indent=2))]), BACKUP_RUN)
+    hooks_obj = {"hooks": hooks}
+    assert_valid_hooks(hooks_obj, VSCODE_HOOK_EVENTS, grouped=False)
+    harness_write.apply(harness_write.plan([harness_write.Artifact(hooks_json, json.dumps(hooks_obj, indent=2))]), BACKUP_RUN)
     print(f"  VS Code: updated {hooks_json} ({len(hooks)} events via shim)")
 
 
@@ -2131,9 +2229,96 @@ def _instruction_fragments(source_dir: Path) -> tuple[list[dict], list[tuple[str
     return sorted(fragments, key=lambda item: (item["order"], item["name"].casefold())), dispositions
 
 
+def check_always_on_budget(client: str, rendered: bytes, *, uses_shared: bool = False,
+                           always_on_max: int | None = None) -> tuple[bool, int, int]:
+    """Check rendered always-on instruction chars against the client's ratchet cap."""
+    del client
+    cap = (
+        always_on_max
+        if always_on_max is not None
+        else (ALWAYS_ON_MAX_CHARS if uses_shared else RULES_ALWAYS_ON_MAX_CHARS)
+    )
+    chars = len(rendered.decode("utf-8", errors="replace"))
+    return chars <= cap, chars, cap
+
+
+def measure_always_on_budget(*, source_dir: Path = RULES_SOURCE_DIR,
+                             shared_path: Path = SHARED_INSTRUCTIONS,
+                             always_on_max: int | None = None) -> dict:
+    """Measure live always-on instruction chars for shared AGENTS.md and scoped .rules/*.md clients."""
+    fragments, _ = _instruction_fragments(source_dir)
+    shared_ok = shared_chars = shared_cap = 0
+    if shared_path.is_file():
+        shared_text = shared_path.read_bytes().decode("utf-8")
+        shared_rows = []
+        for client in ("claude", "codex", "opencode", "pi"):
+            shared_bytes = _render_instruction_view(client, [{"name": shared_path.name, "body": shared_text}])
+            shared_rows.append(
+                check_always_on_budget(client, shared_bytes, uses_shared=True, always_on_max=always_on_max)
+            )
+        shared_ok, shared_chars, shared_cap = max(shared_rows, key=lambda row: row[1])
+    else:
+        shared_cap = always_on_max if always_on_max is not None else ALWAYS_ON_MAX_CHARS
+        shared_ok = True
+
+    rules_clients: list[tuple[str, int, int, bool]] = []
+    for client in sorted(_instruction_targets()):
+        if source_dir == RULES_SOURCE_DIR and client in {"claude", "codex", "opencode", "pi"}:
+            continue
+        selected = [item for item in fragments if client in item["audience"]]
+        if not selected:
+            continue
+        rendered = _render_instruction_view(client, selected)
+        ok, chars, cap = check_always_on_budget(
+            client, rendered, uses_shared=False, always_on_max=always_on_max
+        )
+        rules_clients.append((client, chars, cap, ok))
+
+    if rules_clients:
+        worst_client, worst_chars, worst_cap, worst_ok = max(rules_clients, key=lambda row: row[1])
+    else:
+        worst_client, worst_chars, worst_cap, worst_ok = (
+            "",
+            0,
+            always_on_max if always_on_max is not None else RULES_ALWAYS_ON_MAX_CHARS,
+            True,
+        )
+    return {
+        "shared_agents": {"chars": shared_chars, "cap": shared_cap, "ok": bool(shared_ok)},
+        "max_rules_client": {
+            "client": worst_client,
+            "chars": worst_chars,
+            "cap": worst_cap,
+            "ok": bool(worst_ok),
+        },
+        "ok": bool(shared_ok) and bool(worst_ok),
+    }
+
+
+def check_instruction_rubric_leaks(
+    client: str,
+    rendered: bytes,
+    *,
+    battery_path: Path = Path(__file__).parent / "eval" / "rsi" / "battery.toml",
+) -> list[str]:
+    """Return rubric-leak markers or verbatim held-out eval prompts found in rendered instructions."""
+    del client
+    text_low = rendered.decode("utf-8", errors="replace").lower()
+    hits: list[str] = [m for m in INSTRUCTION_RUBRIC_LEAK_MARKERS if m in text_low]
+    if battery_path.is_file():
+        data = tomllib.loads(battery_path.read_text(encoding="utf-8"))
+        for case in data.get("cases", []):
+            if case.get("split") == "held_out":
+                prompt = str(case.get("prompt") or "").strip()
+                if prompt and prompt.lower() in text_low:
+                    hits.append(f"held_out:{case.get('id', '?')}")
+    return hits
+
+
 def sync_instructions(*, clients: list[str] | None = None, apply: bool = False,
                       map_baseline: bool = False, source_dir: Path = RULES_SOURCE_DIR,
-                      database: Path = HARNESS_RULES_DB) -> int:
+                      database: Path = HARNESS_RULES_DB,
+                      always_on_max: int | None = None) -> int:
     """Preview or publish explicitly scoped canonical instruction fragments.
 
     Require: unknown client names are rejected and any publish target is explicitly mapped.
@@ -2160,7 +2345,8 @@ def sync_instructions(*, clients: list[str] | None = None, apply: bool = False,
             print(f"  {disposition}: {client} (no verified RuleStore route); skipped")
             continue
         selected_fragments = [item for item in fragments if client in item["audience"]]
-        if source_dir == RULES_SOURCE_DIR and client in {"claude", "codex", "opencode", "pi"}:
+        uses_shared = bool(source_dir == RULES_SOURCE_DIR and client in {"claude", "codex", "opencode", "pi"})
+        if uses_shared:
             raw_shared = SHARED_INSTRUCTIONS.read_bytes()
             selected_fragments = [{
                 "name": SHARED_INSTRUCTIONS.name,
@@ -2183,6 +2369,21 @@ def sync_instructions(*, clients: list[str] | None = None, apply: bool = False,
             print(f"  {client}: unmapped (no explicitly scoped source fragments); destination untouched")
             continue
         generated = _render_instruction_view(client, selected_fragments)
+        budget_ok, rendered_chars, budget_cap = check_always_on_budget(
+            client, generated, uses_shared=uses_shared, always_on_max=always_on_max
+        )
+        if not budget_ok:
+            print(
+                f"  {client}: budget_exceeded rendered={rendered_chars} cap={budget_cap} "
+                "(cut or evict always-on prose before adding)"
+            )
+            failures = True
+            continue
+        leaks = check_instruction_rubric_leaks(client, generated)
+        if leaks:
+            print(f"  {client}: rubric_leak_detected markers={', '.join(leaks)}")
+            failures = True
+            continue
         payload = _merge_instruction_view(client, current, generated,
                                           remove_managed=not selected_fragments)
         if payload is None:
@@ -2216,7 +2417,7 @@ def sync_instructions(*, clients: list[str] | None = None, apply: bool = False,
             disposition = "unchanged"
         else:
             disposition = "would_write" if not apply else "pending"
-        print(f"  {client}: {disposition} target={target} baseline={baseline or 'unmapped'} current={current_digest} planned={planned_digest}")
+        print(f"  {client}: {disposition} target={target} chars={rendered_chars}/{budget_cap} baseline={baseline or 'unmapped'} current={current_digest} planned={planned_digest}")
         for item in selected_fragments:
             print(f"    source={item['name']} sha256={item['digest']}")
         if apply and disposition == "pending":
@@ -2337,6 +2538,7 @@ def main():
     mode.add_argument("--apply", action="store_true", help="apply the selected target's planned changes")
     parser.add_argument("--plugin", action="store_true", help="instructions: select target-native optional plugin export")
     parser.add_argument("--map-baseline", action="store_true", help="instructions: register selected target baselines without publishing")
+    parser.add_argument("--always-on-max", type=int, default=None, help="instructions: override max always-on char budget")
     mode.add_argument('--check', action='store_true', help='skills: report drift without writing')
     parser.add_argument('--skill', nargs='+', help='selected canonical skill packages')
     parser.add_argument('--reconcile', action='store_true', help='skills: preserve/import legacy packages before export')
@@ -2357,13 +2559,18 @@ def main():
         parser.error('--plugin requires --target instructions')
     if args.plugin and args.map_baseline:
         parser.error('--plugin does not use --map-baseline; plugin artifacts map only empty managed destinations on --apply')
+    if args.always_on_max is not None and (args.target != 'instructions' or args.always_on_max <= 0):
+        parser.error('--always-on-max requires --target instructions and a positive integer')
 
     if args.target == 'instructions':
         if args.plugin:
             raise SystemExit(sync_instruction_plugins(clients=args.client, apply=args.apply))
         if not args.client and not args.apply and not args.map_baseline:
             print("Previewing supported instruction routes only; use --client to select a subset.")
-        raise SystemExit(sync_instructions(clients=args.client, apply=args.apply, map_baseline=args.map_baseline))
+        sync_kwargs = {"clients": args.client, "apply": args.apply, "map_baseline": args.map_baseline}
+        if args.always_on_max is not None:
+            sync_kwargs["always_on_max"] = args.always_on_max
+        raise SystemExit(sync_instructions(**sync_kwargs))
 
     config = load_harness()
     print(f"Loaded harness.json: {len(config['mcp_servers'])} MCP servers")

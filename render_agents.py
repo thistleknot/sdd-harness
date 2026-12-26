@@ -925,6 +925,29 @@ def party_agy(schema: dict, party: Party, leader: bool) -> Rendered:
             body = body.lstrip("\r\n")
         launch = f"agy --agent {name} --model {role.model}"
         description = f"{description} Exact standalone route: `{launch}`."
+        tool_map = {
+            "Read": ("read_file",),
+            "Glob": ("read_file",),
+            "Grep": ("read_file",),
+            "Edit": ("edit_file",),
+            "Write": ("write_file",),
+            "Bash": ("run_command", "manage_task"),
+        }
+        agy_tools: list[str] = []
+        if role_key == "dispatcher":
+            agy_tools = [
+                "read_file", "edit_file", "write_file", "run_command", "manage_task",
+                "search_web", "invoke_subagent", "manage_subagents", "send_message",
+            ]
+        else:
+            for t in (getattr(role, "tools", ()) or ()):
+                for mapped in tool_map.get(t, ()):
+                    if mapped not in agy_tools:
+                        agy_tools.append(mapped)
+            if not agy_tools:
+                agy_tools = ["read_file", "edit_file", "write_file", "run_command", "manage_task"]
+            if "search_web" not in agy_tools:
+                agy_tools.append("search_web")
         frontmatter = [
             FENCE,
             f"name: {name}",
@@ -932,6 +955,7 @@ def party_agy(schema: dict, party: Party, leader: bool) -> Rendered:
             f"model: {model_tier}",
             "mainAgent: true",
             f"subagent: {'true' if role_key in {'leader', 'oracle', 'doer'} else 'false'}",
+            f"tools: [{', '.join(agy_tools)}]",
             FENCE,
         ]
         artifacts.append(Artifact(agent_dir / f"{name}.md", "\n".join(frontmatter) + "\n" + body, "file"))

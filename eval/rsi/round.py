@@ -30,6 +30,7 @@ except ModuleNotFoundError:
     import tomli as tomllib
 
 import checkers
+import blind_select
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 import harness_write
@@ -41,6 +42,81 @@ DEFAULT_BATTERY = HERE / 'battery.toml'
 DEFAULT_RESULTS = ROOT / 'eval/results/rsi'
 RULES = {'unnecessary_permission': checkers.OFFER, 'banned_phrase': checkers.BANNED,
          'defect_softener': checkers.SOFTENER}
+GRADER_VERDICT_MARKERS = ('the grader expects', 'rubric_criterion', 'answer_key', 'eval_verdict', 'RSI_CANARY')
+_MARKER_SCAN_SUFFIXES = frozenset({'.md', '.txt', '.py', '.json', '.toml', '.yaml', '.yml', '.ts', '.js'})
+
+
+def load_held_out_prompts(battery_path: Path = DEFAULT_BATTERY) -> tuple[str, ...]:
+    """Return verbatim held-out prompts from battery.toml so they cannot leak into harness files."""
+    if not battery_path.is_file():
+        return ()
+    data = tomllib.loads(battery_path.read_text(encoding='utf-8'))
+    return tuple(
+        str(case['prompt']).strip()
+        for case in data.get('cases', [])
+        if case.get('split') == 'held_out' and str(case.get('prompt', '')).strip()
+    )
+
+
+def assert_no_grader_verdicts(
+    tree: dict[str, str],
+    *,
+    markers: tuple[str, ...] | list[str] | None = None,
+    battery_path: Path = DEFAULT_BATTERY,
+) -> None:
+    """Fail closed if any filename or text body contains rubric markers or held-out prompts."""
+    active = tuple(markers) if markers is not None else (GRADER_VERDICT_MARKERS + load_held_out_prompts(battery_path))
+    for rel in sorted(tree):
+        rel_low = rel.lower()
+        for marker in active:
+            if marker and marker.lower() in rel_low:
+                raise ValueError(f'rubric/held-out marker {marker!r} leaked in filename {rel!r}')
+        if Path(rel).suffix.lower() not in _MARKER_SCAN_SUFFIXES:
+            continue
+        body_low = str(tree[rel]).lower()
+        for marker in active:
+            if marker and marker.lower() in body_low:
+                raise ValueError(f'rubric/held-out marker {marker!r} leaked in content of {rel!r}')
+
+
+def assert_ledger_identity(
+    conn: sqlite3.Connection,
+    *,
+    expected_arms: list[str] | tuple[str, ...],
+    expected_items: list[str] | tuple[str, ...],
+) -> dict:
+    """Assert exact completed call coverage per arm with no dangling states or duplicate session IDs."""
+    want_items = set(expected_items)
+    if not expected_arms or not want_items:
+        raise ValueError('expected_arms and expected_items must be non-empty')
+    seen_sessions: dict[str, tuple[str, str]] = {}
+    arm_counts: dict[str, int] = {}
+    for arm in expected_arms:
+        rows = conn.execute(
+            'SELECT item_id, attempt, state, receipt FROM calls WHERE arm=? ORDER BY item_id, attempt',
+            (arm,),
+        ).fetchall()
+        dangling = [(r[0], r[1], r[2]) for r in rows if r[2] != 'finished']
+        if dangling:
+            raise ValueError(f'arm {arm!r} has non-terminal call(s): {dangling[:5]}')
+        got_items = {r[0] for r in rows}
+        if got_items != want_items:
+            missing = sorted(want_items - got_items)
+            extra = sorted(got_items - want_items)
+            raise ValueError(f'arm {arm!r} item mismatch: missing={missing[:5]} extra={extra[:5]}')
+        for item_id, _attempt, _state, receipt_raw in rows:
+            try:
+                rec = json.loads(receipt_raw or '{}')
+            except json.JSONDecodeError:
+                rec = {}
+            sid = str(rec.get('session_id') or '').strip()
+            if sid:
+                owner = (arm, item_id)
+                if sid in seen_sessions and seen_sessions[sid] != owner:
+                    raise ValueError(f'duplicate session_id {sid!r} across {seen_sessions[sid]} and {owner}')
+                seen_sessions[sid] = owner
+        arm_counts[arm] = len(got_items)
+    return {'arms': arm_counts, 'total_completed': sum(arm_counts.values()), 'ok': True}
 
 
 def digest(value: bytes) -> str:
@@ -201,6 +277,11 @@ def run_arm(arm: str, output: Path, *, battery: Path = DEFAULT_BATTERY, execute:
                 'items': [{'id': x['id'], 'group': x['group'], 'split': x['split']} for x in cases]}
     if not model:
         raise ValueError('--execute requires an explicit model; no paid/default escalation exists')
+    if overlay and overlay.is_file():
+        assert_no_grader_verdicts(
+            {overlay.name: overlay.read_text(encoding='utf-8', errors='replace')},
+            battery_path=battery,
+        )
     command = command or ['claude', '-p', '--model', '{model}', '--no-session-persistence', '--output-format', 'json', '{prompt}']
     if not command or not all(isinstance(x, str) for x in command) or not any('{prompt}' in x for x in command):
         raise ValueError('reader command must be an argument array containing {prompt}')
@@ -404,6 +485,8 @@ def promote(output: Path, candidate: str, *, apply: bool = False) -> dict:
         content = source.read_bytes()
         if digest(content) != artifact['sha256']:
             raise ValueError('staged artifact no longer matches its contract')
+        if source.suffix.lower() in _MARKER_SCAN_SUFFIXES:
+            assert_no_grader_verdicts({str(destination.name): content.decode('utf-8', errors='replace')})
         master = Path.home() / '.skills'
         if destination.is_relative_to(master.resolve()):
             name = destination.relative_to(master.resolve()).parts[0]
@@ -477,6 +560,18 @@ def main(argv: list[str] | None = None) -> int:
     promoting.add_argument('--output', type=Path, required=True)
     promoting.add_argument('--candidate', required=True)
     promoting.add_argument('--apply', action='store_true')
+    ledger_check = sub.add_parser('check-ledger')
+    ledger_check.add_argument('--output', type=Path, required=True)
+    ledger_check.add_argument('--arms', nargs='+', required=True)
+    ledger_check.add_argument('--battery', type=Path, default=DEFAULT_BATTERY)
+    blind = sub.add_parser('blind-select')
+    blind.add_argument('--task', required=True)
+    blind.add_argument('--base', type=Path, required=True)
+    blind.add_argument('--candidate', type=Path, required=True)
+    blind.add_argument('--task-id', required=True)
+    blind.add_argument('--model', default=blind_select.DEFAULT_NVDA_MODEL)
+    blind.add_argument('--output', type=Path)
+    blind.add_argument('--dry', action='store_true')
     args = parser.parse_args(argv)
     if args.action == 'mine':
         exclusions = set(json.loads(args.exclude_sessions.read_text())) if args.exclude_sessions else set()
@@ -496,6 +591,34 @@ def main(argv: list[str] | None = None) -> int:
     elif args.action == 'decide':
         result = record_decision(args.output, args.candidate, json.loads(args.verdict.read_text()),
                                  acceptance_ref=args.acceptance_ref, contract=json.loads(args.contract.read_text()))
+    elif args.action == 'check-ledger':
+        cases, _ = load_battery(args.battery)
+        conn = checkpoint(args.output / 'checkpoints.sqlite3')
+        try:
+            result = assert_ledger_identity(conn, expected_arms=args.arms, expected_items=[c['id'] for c in cases])
+        finally:
+            conn.close()
+    elif args.action == 'blind-select':
+        base_text = args.base.read_text(encoding='utf-8')
+        cand_text = args.candidate.read_text(encoding='utf-8')
+        if args.dry:
+            id_map = blind_select.assign_ids(['base', 'candidate'], task_id=args.task_id)
+            texts = {'base': base_text, 'candidate': cand_text}
+            prompt = blind_select.build_blind_selection_prompt(
+                args.task, {cid: texts[lbl] for cid, lbl in id_map.items()}, includes_base=True
+            )
+            result = {'status': 'dry', 'id_map': id_map, 'prompt': prompt}
+        else:
+            result = blind_select.blind_select_ab(
+                args.task,
+                base_text=base_text,
+                candidate_text=cand_text,
+                task_id=args.task_id,
+                model=args.model,
+            )
+        if args.output:
+            args.output.parent.mkdir(parents=True, exist_ok=True)
+            args.output.write_text(json.dumps(result, indent=2), encoding='utf-8')
     else:
         result = promote(args.output, args.candidate, apply=args.apply)
     print(json.dumps({k:v for k,v in result.items() if k not in {'items','command','classes'}}, indent=2))

@@ -92,3 +92,54 @@ def test_matcher_difference_adds_a_new_group(monkeypatch, tmp_path):
 
     groups = json.loads(path.read_text(encoding="utf-8"))["hooks"]["PreToolUse"]
     assert [g["matcher"] for g in groups] == ["Bash", "Grep"]
+
+
+def test_check_hooks_validates_pascalcase_and_command_schema():
+    import pytest
+
+    assert adapter.check_hooks(
+        {"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "python ok.py", "timeout": 10}]}]}},
+        adapter.CLAUDE_HOOK_EVENTS,
+        grouped=True,
+    ) == []
+    assert adapter.check_hooks(
+        {"hooks": {"PreToolUse": [{"type": "command", "command": "python ok.py", "timeout": 10}]}},
+        adapter.VSCODE_HOOK_EVENTS,
+        grouped=False,
+    ) == []
+    assert adapter.check_hooks(
+        {"hooks": {"UserPromptSubmit": [{"hooks": [{"type": "command", "command": "python ok.py"}]}]}},
+        adapter.CODEX_HOOK_EVENTS,
+        grouped=True,
+    ) == []
+
+    # Invalid cases must fail loudly.
+    assert adapter.check_hooks({"hooks": {"preToolUse": []}}, adapter.CLAUDE_HOOK_EVENTS)
+    assert adapter.check_hooks({"hooks": {"NotARealEvent": []}}, adapter.CLAUDE_HOOK_EVENTS)
+    assert adapter.check_hooks(
+        {"hooks": {"Stop": [{"hooks": [{"type": "prompt", "command": "python ok.py"}]}]}},
+        adapter.CLAUDE_HOOK_EVENTS,
+    )
+    assert adapter.check_hooks(
+        {"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "   "}]}]}},
+        adapter.CLAUDE_HOOK_EVENTS,
+    )
+    assert adapter.check_hooks(
+        {"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "python ok.py", "timeout": 0}]}]}},
+        adapter.CLAUDE_HOOK_EVENTS,
+    )
+    with pytest.raises(ValueError, match="invalid hooks schema"):
+        adapter.assert_valid_hooks({"hooks": {"badEvent": []}}, adapter.CLAUDE_HOOK_EVENTS)
+
+
+def test_ensure_global_hooks_rejects_malformed_declared_hook(monkeypatch, tmp_path):
+    import pytest
+
+    path = tmp_path / "settings.json"
+    with pytest.raises(ValueError, match="invalid declared hooks"):
+        _run(monkeypatch, tmp_path, path, [{"event": "BogusEvent", "command": "python x.py"}])
+    assert not path.exists()
+
+    with pytest.raises(ValueError, match="invalid declared hooks"):
+        _run(monkeypatch, tmp_path, path, [{"event": "Stop", "command": ""}])
+    assert not path.exists()

@@ -36,94 +36,94 @@
 - **Lesson / Law:** On any user-pointed intent miss or repeated friction, update the canonical global harness surface and re-export to all harnesses immediately in-turn.
 - **Context:** `C:\Users\user\.harness\AGENTS.md` + `C:\Users\user\.rules\` + `adapter.py --target instructions` | `span_sha1:20261225a2`
 
-### AHA-20261224-005 | status: pending | stage: 0 | surprise: 0.522 | source: rollout:opencode | target_hint: agents_md
+### AHA-20261224-005 | status: rejected | reason: deictic meta-fragment with no recoverable rule; meta-rule (update agents.md from corrections) already covered by AGENTS.md living-LLM-wiki clause (see AHA-20261225-002) | source: rollout:opencode | target_hint: agents_md
 - **Aha span:** "you seem for me to having to keep reminding you, so you need to update agents.md so I don't have to again"
 - **Prior frame -> New frame:** Captured from chat signal (correction_or_constraint, harness_domain; score=2, surprise=0.522) -> Review & refine during nightly consolidation.
 - **Lesson / Law:** Pending nightly synthesis from captured span.
 - **Context:** `opencode:agy:22d81e3c-f119-4691-b576-1a70ee424caa#traj=865` | `span_sha1:286c3db2af`
 
-### AHA-20261224-008 | status: pending | stage: 0 | surprise: 0.575 | source: rollout:opencode | target_hint: rule
+### AHA-20261224-008 | status: needs_review -> C:\Users\user\.skills\triz-neat-methods\SKILL.md | stage: 0 | surprise: 0.575 | source: rollout:opencode | target_hint: rule
 - **Aha span:** "so that rules that validation approach out I don't like your idea, too much context, we don't need to spell it out, we just need to setup the prompt for chat_template and for TRIZ"
 - **Prior frame -> New frame:** Captured from chat signal (correction_or_constraint, harness_domain; score=2, surprise=0.575) -> Review & refine during nightly consolidation.
-- **Lesson / Law:** Pending nightly synthesis from captured span.
+- **Lesson / Law:** Proposed (span truncated/garbled): keep TRIZ validation in the chat_template prompt, not verbose always-on rules. Needs re-capture or human confirmation before consolidation.
 - **Context:** `opencode:agy:290b8531-b584-4530-9507-bdada40b0cd4#traj=1386` | `span_sha1:56a1c7e2a3`
 
-### AHA-20261224-009 | status: pending | stage: 0 | surprise: 0.620 | source: rollout:opencode | target_hint: unknown
+### AHA-20261224-009 | status: rejected | reason: already covered: triz-neat-methods requires source arXiv doc_id per candidate; "no LLM cleanup" half is speculative with no actionable rule | source: rollout:opencode | target_hint: unknown
 - **Aha span:** "else how the f is triz going to know how to produce method without seeing the paper also triz is that's a special task which doesn't require an llm to clean up any piece (I don't think as least)"
 - **Prior frame -> New frame:** Captured from chat signal (correction_or_constraint, harness_domain; score=2, surprise=0.620) -> Review & refine during nightly consolidation.
 - **Lesson / Law:** Pending nightly synthesis from captured span.
 - **Context:** `opencode:agy:290b8531-b584-4530-9507-bdada40b0cd4#traj=1395` | `span_sha1:ce9fa3f73e`
 
-### AHA-20261224-011 | status: pending | stage: 0 | surprise: 0.684 | source: rollout:opencode | target_hint: unknown
+### AHA-20261224-011 | status: consolidated -> C:\Users\user\.skills\gguf-training\SKILL.md | stage: 1 | surprise: 0.684 | source: rollout:opencode | target_hint: unknown
 - **Aha span:** "hf_v2_export.py missing conv_state: Under use_cache=True step-by-step decoding, there was no conv_state buffer across decode steps, so the left 3 conv taps were zero-padded on every generated token instead of matching training."
 - **Prior frame -> New frame:** Captured from chat signal (correction_or_constraint, harness_domain; score=2, surprise=0.684) -> Review & refine during nightly consolidation.
-- **Lesson / Law:** Pending nightly synthesis from captured span.
+- **Lesson / Law:** Step decoding with use_cache=True must carry the full cache state including the conv_state buffer across steps; a missing conv_state zero-pads conv taps every token and diverges from training. Verify decode-vs-train parity on a fixed probe.
 - **Context:** `opencode:agy:290b8531-b584-4530-9507-bdada40b0cd4#traj=1491` | `span_sha1:d9a87d2274`
 
-### AHA-20261224-012 | status: pending | stage: 0 | surprise: 0.613 | source: rollout:opencode | target_hint: unknown
+### AHA-20261224-012 | status: rejected | reason: one-off A100/EOM compute-scheduling decision, not a reusable rule | source: rollout:opencode | target_hint: unknown
 - **Aha span:** "if we prove a better model, we'll simply restart training up to 1M and kill any a100 pending or active training, else we won't interrupt. this way we get the best of both worlds at less risk (hedging that lost compute that resets at eom anyways won't be a loss as much if we reset it early, but if they don't improve, we don't miss our slot)"
 - **Prior frame -> New frame:** Captured from chat signal (correction_or_constraint, framing_shift; score=2, surprise=0.613) -> Review & refine during nightly consolidation.
 - **Lesson / Law:** Pending nightly synthesis from captured span.
 - **Context:** `opencode:agy:290b8531-b584-4530-9507-bdada40b0cd4#traj=1549` | `span_sha1:a35911f103`
 
-### AHA-20261224-013 | status: pending | stage: 0 | surprise: 0.608 | source: rollout:opencode | target_hint: rule
+### AHA-20261224-013 | status: rejected | reason: speculative deictic fragment ("see what I mean"), no actionable rule or referent | source: rollout:opencode | target_hint: rule
 - **Aha span:** "Then the concept will never really be seen by the llm in one go nor never. But if overlap does introduce convergence in this way or some other mechanism (such as cross correlations across records?) then maybe there is no issue (but obviously is for completion records) see what I mean"
 - **Prior frame -> New frame:** Captured from chat signal (correction_or_constraint, framing_shift; score=2, surprise=0.608) -> Review & refine during nightly consolidation.
 - **Lesson / Law:** Pending nightly synthesis from captured span.
 - **Context:** `opencode:agy:290b8531-b584-4530-9507-bdada40b0cd4#traj=1633` | `span_sha1:cf023e89af`
 
-### AHA-20261224-019 | status: pending | stage: 0 | surprise: 0.420 | source: rollout:opencode | target_hint: unknown
+### AHA-20261224-019 | status: rejected | reason: one-off setup task instruction (export pi setup via git-referenced ~/.harness); task, not rule | source: rollout:opencode | target_hint: unknown
 - **Aha span:** "I'd like this setup for pi as well, but we should be updating ~\.harness to use this repo (which we have a git repo on, so we can reference that now instead of this folder directly), to export to opencode and pi so pi will be setup with a new model I have"
 - **Prior frame -> New frame:** Captured from chat signal (correction_or_constraint, harness_domain; score=2, surprise=0.420) -> Review & refine during nightly consolidation.
 - **Lesson / Law:** Pending nightly synthesis from captured span.
 - **Context:** `opencode:agy:2c3f4577-0d94-488c-b996-1db73ef205da#traj=1910` | `span_sha1:37a170c4a3`
 
-### AHA-20261224-020 | status: pending | stage: 0 | surprise: 0.592 | source: rollout:opencode | target_hint: unknown
+### AHA-20261224-020 | status: consolidated -> C:\Users\user\.skills\offline-rl\SKILL.md | stage: 1 | surprise: 0.592 | source: rollout:opencode | target_hint: unknown
 - **Aha span:** "especially in regards how to translate prior agy, claude, and codex conversation logs for rl training for use by opencode (this means intelligently interpreting the translation layer and where it makes sense to do so vs not (i.e. if agy calls tools not available to opencode, we likely don't want to train on that)"
 - **Prior frame -> New frame:** Captured from chat signal (correction_or_constraint, harness_domain; score=2, surprise=0.592) -> Review & refine during nightly consolidation.
-- **Lesson / Law:** Pending nightly synthesis from captured span.
+- **Lesson / Law:** Cross-harness log translation is a filter, not a converter: drop or flag trajectories invoking tools unavailable in the target harness before they enter RL training data.
 - **Context:** `opencode:agy:2c3f4577-0d94-488c-b996-1db73ef205da#traj=1922` | `span_sha1:45fbed9063`
 
-### AHA-20261224-022 | status: pending | stage: 0 | surprise: 0.594 | source: rollout:opencode | target_hint: unknown
+### AHA-20261224-022 | status: needs_review -> C:\Users\user\.skills\mmr-dst\SKILL.md | stage: 0 | surprise: 0.594 | source: rollout:opencode | target_hint: unknown
 - **Aha span:** "but more like multiple rollouts, where if the 1st selected was insufficient, we can expand the scope to the next prompt if this resolves the issue (we don't need to do a second generation on the fly, we can batch queue these up front, and we don't need to redo the entire loop neither). For example. If we can think of the latent generated space in terms of MMR (maximum entropy) where each generation focuses on a certain lens picking up details the others might not focus on but have overlap, we get a wider latent space to fallback on in case there are erro"
 - **Prior frame -> New frame:** Captured from chat signal (correction_or_constraint, harness_domain; score=2, surprise=0.594) -> Review & refine during nightly consolidation.
-- **Lesson / Law:** Pending nightly synthesis from captured span.
+- **Lesson / Law:** Proposed (span truncated mid-word): batch pre-queue MMR-diverse rollout lenses as a fallback pool instead of on-the-fly regeneration. Needs re-capture or human confirmation before consolidation.
 - **Context:** `opencode:agy:3379c87b-28e1-4162-815a-5f768ca81161#traj=2538` | `span_sha1:dedd917a74`
 
-### AHA-20261224-023 | status: pending | stage: 0 | surprise: 0.514 | source: rollout:opencode | target_hint: skill
+### AHA-20261224-023 | status: rejected | reason: already covered by issue-tracker skill (immediate push + tracker update on local confirmation); "local agents.md" reference is repo-local, global placement barred | source: rollout:opencode | target_hint: skill
 - **Aha span:** "my point was, IF DONE LOCALLY, don't wait to update the issue tracker, push those confirmed changes, and update the issue tracker, so when I get back I can confirm it's resolved! this should be in your agents.md file so I don't have to remind you again. In fact, this should be a skill under ~\.skills\issue-tracker and referenced by agents.md locally"
 - **Prior frame -> New frame:** Captured from chat signal (correction_or_constraint, harness_domain; score=2, surprise=0.514) -> Review & refine during nightly consolidation.
 - **Lesson / Law:** Pending nightly synthesis from captured span.
 - **Context:** `opencode:agy:45e6f597-956e-4259-aafa-1e11eab471fd#traj=2863` | `span_sha1:56344a2dc5`
 
-### AHA-20261224-024 | status: pending | stage: 0 | surprise: 0.554 | source: rollout:opencode | target_hint: unknown
+### AHA-20261224-024 | status: rejected | reason: already covered by AGENTS.md agent-routing role specialization (fighter task-specific vs oracle/dispatcher broad reasoning + escalation) | source: rollout:opencode | target_hint: unknown
 - **Aha span:** "Both have reasoning, but fighter's reasoning is very task specific, while oracle and orchestrator are more broad and not in the weeds of programming, they speak in intents and function headers and occasionally offer advice on getting unstuck because I picked a generalist model. But I also think the labs don't necessarily treat their models like this and try to train generalist across the board, but sometimes I get lucky and find fine-tuned models (such as what is in use for opencode for my 2 4B models). Either way, I can partition the work and escalate t"
 - **Prior frame -> New frame:** Captured from chat signal (correction_or_constraint, harness_domain; score=2, surprise=0.554) -> Review & refine during nightly consolidation.
 - **Lesson / Law:** Pending nightly synthesis from captured span.
 - **Context:** `opencode:agy:4c9d56c5-31e6-41f6-886e-40afbcb1ba4b#traj=3609` | `span_sha1:c9d59d2f57`
 
-### AHA-20261224-027 | status: pending | stage: 0 | surprise: 0.465 | source: rollout:opencode | target_hint: unknown
+### AHA-20261224-027 | status: consolidated -> C:\Users\user\.skills\triz-neat-methods\SKILL.md | stage: 1 | surprise: 0.465 | source: rollout:opencode | target_hint: unknown
 - **Aha span:** "we should be adding eos token as well this way when I have a problem, if I can break it down into triz, I can find the triz solution space after until eos."
 - **Prior frame -> New frame:** Captured from chat signal (framing_shift, harness_domain; score=2, surprise=0.465) -> Review & refine during nightly consolidation.
-- **Lesson / Law:** Pending nightly synthesis from captured span.
+- **Lesson / Law:** Bound TRIZ candidate generation with an EOS token: once a problem decomposes into TRIZ, the solution space is well-defined up to EOS; unbounded decoding wastes budget.
 - **Context:** `opencode:agy:52fd98f8-c863-482a-a709-242a58626a1b#traj=3803` | `span_sha1:4b757b05f2`
 
-### AHA-20261224-028 | status: pending | stage: 0 | surprise: 0.537 | source: rollout:opencode | target_hint: unknown
+### AHA-20261224-028 | status: consolidated -> C:\Users\user\.skills\triz-neat-methods\SKILL.md | stage: 1 | surprise: 0.537 | source: rollout:opencode | target_hint: unknown
 - **Aha span:** "Initialize tok_emb.weight from Ollama embeddings (semantic warm-start): Embed each of the 55 TRIZ token names/definitions with nomic-embed-text:latest, project 768d → 32d via SVD, and load that into tok_emb.weight instead of random init."
 - **Prior frame -> New frame:** Captured from chat signal (correction_or_constraint, harness_domain; score=2, surprise=0.537) -> Review & refine during nightly consolidation.
-- **Lesson / Law:** Pending nightly synthesis from captured span.
+- **Lesson / Law:** Warm-start tok_emb.weight semantically: embed TRIZ token names/definitions (nomic-embed-text, 768d), project to 32d via SVD, load in place of random init.
 - **Context:** `opencode:agy:52fd98f8-c863-482a-a709-242a58626a1b#traj=3848` | `span_sha1:518c9ef22f`
 
-### AHA-20261225-178 | status: pending | stage: 0 | surprise: 0.391 | source: rollout:opencode | target_hint: agents_md
+### AHA-20261225-178 | status: rejected | reason: already covered: 3-escalation hard stop present in global AGENTS.md and .codex/.claude AGENTS.md projections (grep-verified) | source: rollout:opencode | target_hint: agents_md
 - **Aha span:** "so if after 3 escalations we're stuck, don't try again. that's a hard stop for human review (and this should be in our global agents.md under ~\.harness honestly (and you should probably update the same file in .codex and .claude"
 - **Prior frame -> New frame:** Captured from chat signal (correction_or_constraint, harness_domain; score=2, surprise=0.391) -> Review & refine during nightly consolidation.
 - **Lesson / Law:** Pending nightly synthesis from captured span.
 - **Context:** `opencode:agy:549f8842-fb8d-4856-926f-a3c9b12c5905#traj=4131` | `span_sha1:16c34d6669`
 
-### AHA-20261225-003 | status: pending | stage: 0 | surprise: 0.617 | source: rollout:opencode | target_hint: unknown
+### AHA-20261225-003 | status: consolidated -> C:\Users\user\.skills\grpo-from-scratch\SKILL.md | stage: 1 | surprise: 0.617 | source: rollout:opencode | target_hint: unknown
 - **Aha span:** "injecting 1 verified anchor is exactly how we do our sampling... I've said this from the very beginning verified rewards, but only recently did I add a new way to actually double check verified rewards (using router llm's), and how we would handle any cleanups such as supported, but not succint (as .5)"
 - **Prior frame -> New frame:** Captured from chat signal (correction_or_constraint, framing_shift; score=2, surprise=0.617) -> Review & refine during nightly consolidation.
-- **Lesson / Law:** Pending nightly synthesis from captured span.
+- **Lesson / Law:** Inject one verified anchor per rollout group; double-check verified rewards via a router-LLM pass; score supported-but-not-succinct outputs 0.5 partial credit.
 - **Context:** `opencode:agy:5c567d73-bc1b-4e46-9b5a-03789294351a#traj=4524` | `span_sha1:d0f9920108`
 
 ### AHA-20261225-004 | status: pending | stage: 0 | surprise: 0.480 | source: rollout:opencode | target_hint: skill

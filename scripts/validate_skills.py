@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import argparse
 import re
+import sqlite3
 import sys
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -135,6 +136,56 @@ def validate_root(root: Path) -> tuple[int, list[str]]:
     return len(skill_files), findings
 
 
+def find_orphan_skills(
+    root: Path,
+    *,
+    spilled_rules: Path | None = None,
+    agents_md: Path | None = None,
+    router_db: Path | None = None,
+) -> tuple[list[str], list[str]]:
+    """Return (orphan_skills, dangling_spilled_triggers) across rules, AGENTS.md, and router index.
+
+    Require: root contains <skill>/SKILL.md directories.
+    Guarantee: read-only check; never modifies any file or index.
+    Maintain: unions 190-spilled-to-skills.md, AGENTS.md, and retrieve-skills/index.db so indexed
+        skills are not reported as false-positive orphans.
+    """
+    disk_skills = {p.parent.name for p in root.glob("*/SKILL.md")}
+    spilled_path = spilled_rules if spilled_rules is not None else Path.home() / ".rules" / "190-spilled-to-skills.md"
+    agents_path = agents_md if agents_md is not None else Path.home() / ".harness" / "AGENTS.md"
+    db_path = router_db if router_db is not None else root / "retrieve-skills" / "index.db"
+
+    spilled_names: set[str] = set()
+    if spilled_path.is_file():
+        for line in spilled_path.read_text(encoding="utf-8", errors="replace").splitlines():
+            stripped = line.strip()
+            if not stripped.startswith("|") or stripped.startswith("|---") or stripped.startswith("| Trigger"):
+                continue
+            cells = [c.strip() for c in stripped.strip("|").split("|")]
+            if len(cells) >= 2:
+                spilled_names.update(re.findall(r"`([A-Za-z0-9][A-Za-z0-9_-]*)`", cells[-1]))
+
+    agents_mentions: set[str] = set()
+    if agents_path.is_file():
+        agents_text = agents_path.read_text(encoding="utf-8", errors="replace")
+        for skill in disk_skills:
+            if f"`{skill}`" in agents_text or f"/{skill}" in agents_text or f"\\{skill}" in agents_text:
+                agents_mentions.add(skill)
+
+    router_names: set[str] = set()
+    if db_path.is_file():
+        conn = sqlite3.connect(db_path.resolve().as_uri() + "?mode=ro", uri=True)
+        try:
+            router_names = {str(row[0]) for row in conn.execute("SELECT name FROM skills")}
+        finally:
+            conn.close()
+
+    routed = spilled_names | agents_mentions | router_names
+    orphans = sorted(disk_skills - routed)
+    dangling = sorted(spilled_names - disk_skills)
+    return orphans, dangling
+
+
 def main(argv: list[str] | None = None) -> int:
     """Run the read-only skill package validator from the command line.
 
@@ -151,8 +202,21 @@ def main(argv: list[str] | None = None) -> int:
     """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, required=True, help="Skill store containing <name>/SKILL.md")
+    parser.add_argument("--warn-orphans", action="store_true", help="Warn on unrouted skills or dangling triggers (non-blocking)")
+    parser.add_argument("--spilled-rules", type=Path, default=None, help="Override path to 190-spilled-to-skills.md")
+    parser.add_argument("--router-db", type=Path, default=None, help="Override path to retrieve-skills/index.db")
     args = parser.parse_args(argv)
     scanned, findings = validate_root(args.root)
+    if args.warn_orphans and args.root.is_dir():
+        orphans, dangling = find_orphan_skills(
+            args.root,
+            spilled_rules=args.spilled_rules,
+            router_db=args.router_db,
+        )
+        for name in orphans:
+            print(f"WARN orphan-skill: {name}")
+        for name in dangling:
+            print(f"WARN dangling-trigger: {name}")
     if findings:
         for finding in findings:
             print(f"FAIL {finding}")

@@ -126,31 +126,31 @@
 - **Lesson / Law:** Inject one verified anchor per rollout group; double-check verified rewards via a router-LLM pass; score supported-but-not-succinct outputs 0.5 partial credit.
 - **Context:** `opencode:agy:5c567d73-bc1b-4e46-9b5a-03789294351a#traj=4524` | `span_sha1:d0f9920108`
 
-### AHA-20261225-004 | status: pending | stage: 0 | surprise: 0.480 | source: rollout:opencode | target_hint: skill
+### AHA-20261225-004 | status: rejected | reason: task instruction, not a rule; already covered: C:\Users\user\.skills\rust-cuda\SKILL.md exists and is modeled on rl_v2/rust_decode (the span's exact ask) | source: rollout:opencode | target_hint: skill
 - **Aha span:** "actually what would be best is the way we do rust cuda inference under ~\documents\dev\rl_v2 and use a local model and send batches of these papers in for summaries and draft a skill for rust-cuda under ~\.skills"
 - **Prior frame -> New frame:** Captured from chat signal (correction_or_constraint, harness_domain; score=2, surprise=0.480) -> Review & refine during nightly consolidation.
 - **Lesson / Law:** Pending nightly synthesis from captured span.
 - **Context:** `opencode:agy:6e58924a-fede-4d9b-b3e3-7f11295a1022#traj=4756` | `span_sha1:7f212a3696`
 
-### AHA-20261225-005 | status: pending | stage: 0 | surprise: 0.550 | source: rollout:opencode | target_hint: unknown
+### AHA-20261225-005 | status: rejected | reason: deictic self-contradicting fragment ("particle-qwen4:64k ... actually we shouldn't use qwen4 at all") with no referent, no reason, no recoverable rule; conflicts with AHA-20261225-013 | source: rollout:opencode | target_hint: unknown
 - **Aha span:** "particle-qwen4:64k (locally hosted via llama-server) actually we shouldn't use qwen4 at all"
 - **Prior frame -> New frame:** Captured from chat signal (correction_or_constraint, harness_domain; score=2, surprise=0.550) -> Review & refine during nightly consolidation.
 - **Lesson / Law:** Pending nightly synthesis from captured span.
 - **Context:** `opencode:agy:6e58924a-fede-4d9b-b3e3-7f11295a1022#traj=4932` | `span_sha1:fe9bdd723d`
 
-### AHA-20261225-008 | status: pending | stage: 0 | surprise: 0.433 | source: rollout:opencode | target_hint: unknown
+### AHA-20261225-008 | status: rejected | reason: already covered: .rules/120-efficiency.md "Cheapest sufficient model tier per role" + AGENTS.md efficient-frontier role grouping; OpenRouter token-saving framing is an unmeasured workspace-specific cost opinion | source: rollout:opencode | target_hint: unknown
 - **Aha span:** "as long as we use the cheapest reasoning model in our router, we should be fine to split the work across models to check this for us. This way I don't use all my openrouter tokens"
 - **Prior frame -> New frame:** Captured from chat signal (correction_or_constraint, framing_shift; score=2, surprise=0.433) -> Review & refine during nightly consolidation.
 - **Lesson / Law:** Pending nightly synthesis from captured span.
 - **Context:** `opencode:agy:8f042052-d929-4931-9840-43232f78dc18#traj=5374` | `span_sha1:6e1dc88900`
 
-### AHA-20261225-010 | status: pending | stage: 0 | surprise: 0.513 | source: rollout:opencode | target_hint: skill
+### AHA-20261225-010 | status: rejected | reason: already covered: C:\Users\user\.skills\deterministic-watchdog\SKILL.md owns 0-token watchdog + alert-only-on-anomaly cadence; span is an instruction to apply it, not a new rule | source: rollout:opencode | target_hint: skill
 - **Aha span:** "or better yet, use the new skill under ~\.skills deterministic-watchdog applied here, so I don't spend llm calls unless it fails (to intervene) or returns success"
 - **Prior frame -> New frame:** Captured from chat signal (correction_or_constraint, harness_domain; score=2, surprise=0.513) -> Review & refine during nightly consolidation.
 - **Lesson / Law:** Pending nightly synthesis from captured span.
 - **Context:** `opencode:agy:9877b492-907b-4047-b31b-76790410baf3#traj=5699` | `span_sha1:81e793fb2d`
 
-### AHA-20261225-013 | status: pending | stage: 0 | surprise: 0.450 | source: rollout:opencode | target_hint: unknown
+### AHA-20261225-013 | status: rejected | reason: pure deictic fragment ("that's actually an interesting idea") with no referent; preference statement with no recoverable rule, conflicts with adjacent capture AHA-20261225-005 | source: rollout:opencode | target_hint: unknown
 - **Aha span:** "that's actually an interesting idea, but honestly I wanted to use qwen4 for everything."
 - **Prior frame -> New frame:** Captured from chat signal (correction_or_constraint, harness_domain; score=2, surprise=0.450) -> Review & refine during nightly consolidation.
 - **Lesson / Law:** Pending nightly synthesis from captured span.

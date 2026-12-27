@@ -72,8 +72,14 @@ _CLI_TRANSCRIPT_MARKER_RE = re.compile(
 _CLI_DIVIDER_RE = re.compile(r"^\s*[─═-]{8,}\s*$")
 _USER_REQUEST_RE = re.compile(r"<USER_REQUEST>\s*(.*?)\s*</USER_REQUEST>", re.DOTALL)
 _ADDITIONAL_META_RE = re.compile(r"<ADDITIONAL_METADATA>.*?</ADDITIONAL_METADATA>", re.DOTALL)
+_DATA_URI_RE = re.compile(r"data:([a-zA-Z0-9.+_-]+/[a-zA-Z0-9.+_-]+);base64,[A-Za-z0-9+/=]{64,}")
 
 _SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+|\n+")
+
+
+def elide_inline_data_uris(text: str) -> str:
+    """Replace inline base64 ``data:`` URI payloads with a compact placeholder (funes pattern)."""
+    return _DATA_URI_RE.sub(r"data:\1;base64,[elided]", text)
 
 
 def _strip_pasted_cli_transcript(text: str) -> str:
@@ -111,6 +117,7 @@ def _clean_user_prompt(prompt: str) -> str:
     else:
         raw = _ADDITIONAL_META_RE.sub("", raw).strip()
     raw = _strip_pasted_cli_transcript(raw)
+    raw = elide_inline_data_uris(raw)
     if len(raw) < 25 or len(raw) > MAX_CLEAN_PROMPT_CHARS or raw.startswith("/"):
         return ""
     if _ASSISTANT_ECHO_RE.search(raw):

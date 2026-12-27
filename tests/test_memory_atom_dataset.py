@@ -163,3 +163,29 @@ def test_export_gracefully_handles_missing_db(tmp_path: Path) -> None:
     assert summary["db_present"] is False
     assert summary["trajectory_rows_joined"] == 0
     assert not missing_db.exists()
+
+
+def test_redact_secrets_scrubs_exported_atoms(tmp_path: Path) -> None:
+    fake_nv = "nvapi-" + "A1b2C3d4E5f6G7h8I9j0K1l2"
+    fake_or = "sk-or-v1-" + "0123456789abcdef0123456789abcdef"
+    ledger = tmp_path / "aha_prompts.md"
+    ledger.write_text(
+        f"""\
+# Aha Prompts
+
+### AHA-20261226-001 | status: consolidated -> ~/.rules/170-hard-defaults.md | stage: 1 | source: agent | target_hint: rule
+- **Aha span:** "Never commit {fake_nv} or {fake_or} into rules."
+- **Prior frame -> New frame:** OK -> Redact before export.
+- **Lesson / Law:** Keep keys out of exported datasets ({fake_nv}).
+- **Context:** `test.py` | `span_sha1:sec001`
+""",
+        encoding="utf-8",
+    )
+    out = tmp_path / "out"
+    summary = mad.export_memory_dataset(ledger_path=ledger, db_path=tmp_path / "missing.db", output_dir=out)
+    assert summary["redacted_secrets_count"] >= 3
+    exported = (out / "memory_atoms.jsonl").read_text(encoding="utf-8")
+    assert fake_nv not in exported
+    assert fake_or not in exported
+    assert "[REDACTED_SECRET]" in exported
+

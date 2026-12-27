@@ -91,6 +91,17 @@ def test_build_consolidation_prompt_includes_sleep_skills_and_pruning_gates(tmp_
         assert token in prompt
 
 
+def test_elide_inline_data_uris_in_aha_capture() -> None:
+    from aha_capture import _clean_user_prompt, elide_inline_data_uris
+
+    b64 = "A" * 120
+    raw = f"Always verify screenshots before claiming done: data:image/png;base64,{b64} end."
+    assert elide_inline_data_uris(raw) == "Always verify screenshots before claiming done: data:image/png;base64,[elided] end."
+    cleaned = _clean_user_prompt(raw)
+    assert b64 not in cleaned
+    assert "data:image/png;base64,[elided]" in cleaned
+
+
 def test_has_complete_experience_requires_cue_lesson_and_evidence() -> None:
     complete = (
         "### AHA-20261226-001 | status: pending | source: agent\n"

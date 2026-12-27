@@ -50,6 +50,41 @@ _SCORE_RE = re.compile(r"\bscore=(\d+)\b")
 _SURPRISE_RE = re.compile(r"\bsurprise=([0-9]*\.?[0-9]+)\b")
 _ARROW_TARGET_RE = re.compile(r"->\s*([^|]+)")
 
+_SECRET_PATTERNS = (
+    re.compile(r"\bnvapi-[A-Za-z0-9_-]{20,}\b"),
+    re.compile(r"\bsk-or-v1-[A-Za-z0-9]{20,}\b"),
+    re.compile(r"\bsk-[A-Za-z0-9_-]{24,}\b"),
+    re.compile(r"\bhf_[A-Za-z0-9]{20,}\b"),
+    re.compile(r"\bgh[pousr]_[A-Za-z0-9]{20,}\b"),
+    re.compile(r"\bBearer\s+[A-Za-z0-9._-]{24,}\b"),
+    re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----"),
+)
+
+
+def redact_secrets(text: str) -> tuple[str, int]:
+    """Redact credential-shaped substrings before exporting memory datasets (funes gate)."""
+    if not text:
+        return text, 0
+    total = 0
+    out = text
+    for pat in _SECRET_PATTERNS:
+        out, n = pat.subn("[REDACTED_SECRET]", out)
+        total += n
+    return out, total
+
+
+def _redact_atom(atom: dict[str, Any]) -> tuple[dict[str, Any], int]:
+    total = 0
+    cleaned = dict(atom)
+    for field in ("cue", "lesson", "prior_to_new", "reason"):
+        val = cleaned.get(field)
+        if isinstance(val, str) and val:
+            new_val, n = redact_secrets(val)
+            if n:
+                cleaned[field] = new_val
+                total += n
+    return cleaned, total
+
 
 def validate_memory_atom(atom: dict[str, Any]) -> list[str]:
     """Validate one canonical 5-field Memory Atom record.
@@ -361,7 +396,13 @@ def export_memory_dataset(
     entries = parse_all_aha_entries(ledger_path)
     traj_ids = {e["trajectory_id"] for e in entries if e.get("trajectory_id") is not None}
     traj_meta = load_trajectory_metadata(db_path, traj_ids)
-    atoms = [entry_to_memory_atom(e, traj_meta) for e in entries]
+    raw_atoms = [entry_to_memory_atom(e, traj_meta) for e in entries]
+    atoms: list[dict[str, Any]] = []
+    redacted_count = 0
+    for a in raw_atoms:
+        cleaned, n = _redact_atom(a)
+        atoms.append(cleaned)
+        redacted_count += n
     splits = assign_stratified_splits(atoms, seed=seed)
 
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -391,6 +432,7 @@ def export_memory_dataset(
         "scope_counts": scope_counts,
         "trajectory_ids_referenced": len(traj_ids),
         "trajectory_rows_joined": joined,
+        "redacted_secrets_count": redacted_count,
         "splits": split_counts,
         "output_dir": str(output_dir),
     }

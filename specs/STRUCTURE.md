@@ -4,6 +4,10 @@
 > never hand-edit them. Mutations go through the `specs` MCP server (CRUD tools),
 > which writes to the DB then regenerates markdown in one pass.
 
+For linked harness feature records, run `python scripts/features.py requirement ID`
+from the harness root. This separate lookup supplements the Specs graph; see
+`docs/feature-registry.md` for its evidence and maintenance contract.
+
 ## Taxonomy
 
 ```

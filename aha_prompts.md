@@ -6,6 +6,12 @@
 
 ---
 
+### AHA-20261230-001 | status: consolidated -> ~/.harness/AGENTS.md, ~/.rules/130-change-discipline.md | stage: 1 | source: user | target_hint: rule
+- **Aha span:** "be on the lookout for such sprawl under the anti-sprawl section"
+- **Prior frame -> New frame:** Code sprawl alone -> Include duplicate checkouts, worktrees, and dated backups in nearby anti-sprawl reviews.
+- **Lesson / Law:** Check ownership, references, unique content, and retention before disposition; preserve unique work.
+- **Context:** `C:\Users\user\.skills-backup-20260807-185744`.
+
 ### AHA-20261224-001 | status: consolidated -> ~/.rules/170-hard-defaults.md | stage: 1 | source: agent | target_hint: rule
 - **Aha span:** "ssl.create_default_context(cafile=bundle) replaces certifi public root CAs with only REQUESTS_CA_BUNDLE (Avast wscert.pem), breaking direct HTTPS calls not MITM'd by Avast."
 - **Prior frame -> New frame:** Setting `cafile=REQUESTS_CA_BUNDLE` adds trust -> It overwrites default CAs; must initialize `certifi.where()` first and then `load_verify_locations(cafile=bundle)`.

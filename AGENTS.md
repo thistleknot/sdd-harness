@@ -506,7 +506,10 @@ marked **TESTED** or **OPEN** and a source for each status.
 1. Shrink the rig to the smallest sample that can distinguish the mechanism.
 2. Preserve a matched control. Drop optional variants before relaxing rigor.
 3. Run independent work in parallel where resource gates permit it, including
-   inference-only tasks on an authorized endpoint when appropriate.
+   inference-only tasks on an authorized endpoint when appropriate. **No false
+   dichotomies on independent work:** when two or more ready fixes have
+   disjoint file scopes (e.g., C++ engine vs. scenario SLIC), dispatch them in
+   parallel subagents instead of presenting a "pick one or both" menu.
 4. Separate testing a mechanism from applying it to production. Report the cost
    of each when discussing a decision to scale.
 5. Scale after the previous link is verified. Test one element for basic
@@ -791,6 +794,11 @@ contract at each interface.
   scope before removing or moving files.
 
 ### Anti-sprawl
+
+**Check worktree and backup sprawl.** Look for duplicate checkouts, worktrees,
+and dated backups when working nearby. Identify their owner, active references,
+unique changes, and retention purpose before consolidating or removing them;
+preserve any unique work and use Git's worktree commands for registered trees.
 
 **Search before writing.** Search by concept, synonyms, callers, schema,
 and adjacent modules before creating a file, function, class, config, or

@@ -515,3 +515,45 @@
 - **Prior frame -> New frame:** Trying post-hoc upscalers (`RealESRGAN_x2`, `4x_NMKD-Siax`) and cross-VAE V2V refiners (`MiniMax -> LTX-2.5`) on token-starved `512x288`/`672x384` renders -> Probe native pixel-area density directly along `m in {1.125, 1.25, 1.33, 1.50, 1.66, 1.75, 2.00}` (`sqrt(m)` per axis, snapped to grid multiples, aspect-checked) at minimal frame count (`22f` for H3) with NO upscaler, stopping at the first sufficient rung (`832x480`, `1.55x` verified 35mm photoreal knee).
 - **Lesson / Law:** Before stacking post-hoc upscalers, refiners, or cross-model bridges on soft/degraded output, rule out native resolution/token starvation via a minimal-duration area-multiplier ladder.
 - **Context:** `C:\Users\user\Documents\ComfyUI\output\saved_winners\h3_beat6_probe_832x480_22f_1p55x.mp4` | `span_sha1:20261226a2`
+
+### AHA-20261229-001 | status: rejected | reason: system notification (<summary>/<note>) from timed-out background command, not a user lesson or reusable rule; timeout bounds already covered by .rules/070-bounded-execution.md and timeout-guard | stage: 0 | source: hook | target_hint: unknown | surprise: 0.424
+- **Aha span:** "<summary>Background command 'Find v15c logs and list kde_cache pools' was stopped after reaching its background time limit</summary> <note>If the work in progress still needs it, start it again with `run_in_background` and a longer `timeout`. If it already had the longest `timeout` allowed, do not restart it."
+- **Prior frame -> New frame:** Captured from chat signal (correction_or_constraint, harness_domain; score=2, surprise=0.424) -> Review & refine during nightly consolidation.
+- **Lesson / Law:** Pending nightly synthesis from captured span.
+- **Context:** `F:\Documents\dev\RL_V2` | `span_sha1:ea45335b26`
+
+### AHA-20261230-002 | status: rejected | reason: one-off read-only task prompt referencing repo-local CTP2 Scenarios/mom files; no generalizable invariant | stage: 0 | source: hook | target_hint: agents_md | surprise: 0.500
+- **Aha span:** "﻿Read the Mythopoetic Hero Pantheon and sphere-tribe sections of Scenarios\mom\docs\future_features.md and the Mythopoetic bullet in AGENTS.md, and quickly check the existing 35 hero names in Scenarios\mom\scen0000\default\gamedata\mom_heroes.slc. Do NOT edit any files."
+- **Prior frame -> New frame:** Captured from chat signal (correction_or_constraint, harness_domain; score=2, surprise=0.500) -> Review & refine during nightly consolidation.
+- **Lesson / Law:** Pending nightly synthesis from captured span.
+- **Context:** `H:\Program Files(x86)\Activision\Call To Power 2` | `span_sha1:482c945cc8`
+
+### AHA-20261231-001 | status: consolidated -> C:\Users\user\.skills\pragmatic-ml-systems-engineering\SKILL.md | stage: 1 | source: hook | target_hint: agents_md | surprise: 0.534
+- **Aha span:** "- Metric & test (AGENTS.md Time-to-Target Hypothesis Rule, 2026-12-31): - Primary target tau = mean(final_val_nll across the 3 AdamW seeds). - T(tau) = linearly interpolated cumulative training wall seconds to first cross val_nll <= tau (right-censored at run_wall_s if never crossed — never dropped)."
+- **Prior frame -> New frame:** Captured from chat signal (correction_or_constraint, harness_domain; score=2, surprise=0.534) -> Review & refine during nightly consolidation.
+- **Lesson / Law:** Measure time-to-target T(τ) as linearly interpolated cumulative training wall seconds to first crossing val_nll <= τ, right-censoring runs that never cross at run_wall_s (never drop non-crossers). Note: the mean(3 AdamW seeds) τ definition in this span is superseded by AHA-20261231-002's independent frozen calibration run.
+- **Context:** `F:\Documents\dev\RL_V2` | `span_sha1:91dcddc69a`
+
+### AHA-20261231-002 | status: consolidated -> C:\Users\user\.skills\pragmatic-ml-systems-engineering\SKILL.md | stage: 1 | source: hook | target_hint: rule | surprise: 0.551
+- **Aha span:** "- Fix #3 (strictly disjoint split): hash_split_unique groups by normalized prompt text so duplicates never straddle train/val (assert len(vp & tp) == 0). Dataset: data/rl/sft_1m_v13_triz_fol_20261224.jsonl (7,825 rows, sha256_16=c50ec84cf46b6b42). - Fix #4 (independent frozen target tau): runs 1 separate calibration AdamW run (seed=0, EXCLUDED from the n=3 paired t-test!) and freezes tau = cal_adamw_s0['final_val_nll']."
+- **Prior frame -> New frame:** Captured from chat signal (correction_or_constraint, harness_domain; score=2, surprise=0.551) -> Review & refine during nightly consolidation.
+- **Lesson / Law:** Group train/val splits by normalized prompt text so duplicates never straddle splits (assert len(val_prompts & train_prompts) == 0), and freeze the T(τ) target τ from a separate calibration baseline run excluded from the paired test. (Repo-local dataset path/hash omitted from skill.)
+- **Context:** `F:\Documents\dev\RL_V2` | `span_sha1:4698f95d30`
+
+### AHA-20270101-001 | status: rejected | reason: already covered (.rules/090-validation.md empirical proof + pragmatic-ml-systems-engineering T(tau) & minimal-floor table); unspecified local ComfyUI floor referent adds no concrete new rule | stage: 0 | source: hook | target_hint: unknown | surprise: 0.488
+- **Aha span:** "don't tell me, show me with empirically backed results, remember the name of the game is time to target loss and have my min floor quality guidelines already"
+- **Prior frame -> New frame:** Captured from chat signal (correction_or_constraint, framing_shift; score=2, surprise=0.488) -> Review & refine during nightly consolidation.
+- **Lesson / Law:** Pending nightly synthesis from captured span.
+- **Context:** `F:\Documents\ComfyUI` | `span_sha1:ef5afc8736`
+
+### AHA-20270101-002 | status: needs_review -> C:\Users\user\.skills\comfyui\SKILL.md | reason: repo-local ComfyUI AGENTS.md merge instruction with truncated minimax_h3_v2 routing policy (cuts off after "clean shots;"); inspect full block before consolidating | stage: 0 | source: hook | target_hint: skill | surprise: 0.485
+- **Aha span:** "Preserve the `MiniMax H3 Video Routing (minimax_h3_v2, 2026-12-31)` block we just appended to both `/home/user/ComfyUI/AGENTS.md` and `/home/user/ComfyUI/comfyui-dockerfiles/AGENTS.md` (merge it in instead of overwriting). Policy: default H3 wide workflow for scenery/non-face or clean shots;"
+- **Prior frame -> New frame:** Captured from chat signal (correction_or_constraint, harness_domain; score=2, surprise=0.485) -> Review & refine during nightly consolidation.
+- **Lesson / Law:** Pending nightly synthesis from captured span.
+- **Context:** `F:\Documents\ComfyUI` | `span_sha1:f9a3cb9b51`
+
+### AHA-20270101-003 | status: rejected | reason: near-exact duplicate of AHA-20270101-002 (same truncated minimax_h3_v2 routing fragment and repo-local merge prompt) | stage: 0 | source: hook | target_hint: skill | surprise: 0.317
+- **Aha span:** "Preserve the `MiniMax H3 Video Routing (minimax_h3_v2, 2026-12-31)` block we appended to `/home/user/ComfyUI/AGENTS.md` and `/home/user/ComfyUI/comfyui-dockerfiles/AGENTS.md` (merge, don't overwrite). Policy: default H3 wide workflow for scenery/non-face or clean shots;"
+- **Prior frame -> New frame:** Captured from chat signal (correction_or_constraint, harness_domain; score=2, surprise=0.317) -> Review & refine during nightly consolidation.
+- **Lesson / Law:** Pending nightly synthesis from captured span.
+- **Context:** `F:\Documents\ComfyUI` | `span_sha1:6629692c28`

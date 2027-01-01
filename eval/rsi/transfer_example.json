@@ -1,0 +1,35 @@
+{
+  "source": "synthetic source system",
+  "target": "synthetic target system",
+  "source_ref": "synthetic hypothetical example, no external source",
+  "relation_evidence": "hypothetical relationship supplied solely to demonstrate the input format",
+  "source_roles": {
+    "actor": "controller",
+    "object": "queue"
+  },
+  "target_roles": {
+    "actor": "scheduler",
+    "object": "work list"
+  },
+  "source_edges": [
+    [
+      "actor",
+      "object"
+    ]
+  ],
+  "target_edges": [
+    [
+      "actor",
+      "object"
+    ]
+  ],
+  "source_constraints": {
+    "capacity": "fixed"
+  },
+  "target_constraints": {
+    "capacity": "fixed"
+  },
+  "action_template": "Ask the {actor} to process the {object}.",
+  "action": "Assess whether the target can support the proposed processing action.",
+  "falsification": "Reject the hypothesis if independent observation does not show the target actor processing the target object."
+}

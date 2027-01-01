@@ -181,3 +181,173 @@ def test_blind_select_prefers_nvidia_qwen4_and_falls_back_to_openrouter_glm(tmp_
         for k, v in saved.items():
             if v is not None:
                 os.environ[k] = v
+
+
+def test_transfer_assessment_and_cli(capsys):
+    """Proposed correspondences remain hypotheses and conflicting constraints abstain."""
+    proposal = json.loads((ROOT / 'eval/rsi/transfer_example.json').read_text(encoding='utf8'))
+    assert runner.assess_transfer(proposal)['status'] == 'candidate'
+    proposal['target_constraints']['capacity'] = 'unlimited'
+    assert runner.assess_transfer(proposal)['conflicts'] == ['capacity']
+    proposal['target_constraints']['capacity'] = 'fixed'
+    proposal['target_edges'] = [['object', 'actor']]
+    assert runner.assess_transfer(proposal)['status'] == 'abstain'
+    proposal['target_constraints']['capacity'] = None
+    assert runner.assess_transfer(proposal)['status'] == 'abstain'
+    del proposal['source_ref']
+    assert runner.assess_transfer(proposal)['status'] == 'abstain'
+    assert runner.main(['transfer', '--proposal', str(ROOT / 'eval/rsi/transfer_example.json')]) == 0
+    assert json.loads(capsys.readouterr().out)['status'] == 'candidate'
+
+
+def test_transfer_rejects_missing_relation_and_malformed_inputs():
+    """Names alone cannot establish an evidenced directed relationship."""
+    import pytest
+    proposal = json.loads((ROOT / 'eval/rsi/transfer_example.json').read_text(encoding='utf8'))
+    assert set(proposal['source_roles']) == set(proposal['target_roles'])
+    proposal['relation_evidence'] = ''
+    assert runner.assess_transfer(proposal)['status'] == 'abstain'
+    with pytest.raises(ValueError):
+        runner.assess_transfer([])
+    proposal['source_edges'] = 'bad'
+    with pytest.raises(ValueError):
+        runner.assess_transfer(proposal)
+
+
+def test_transfer_template_rejects_field_access():
+    """Only simple role substitution is permitted, and abstention withholds action."""
+    proposal = json.loads((ROOT / 'eval/rsi/transfer_example.json').read_text(encoding='utf8'))
+    proposal['action_template'] = '{actor.__class__}'
+    result = runner.assess_transfer(proposal)
+    assert result['status'] == 'abstain'
+    assert result['translated_action'] == ''
+
+
+def test_decide_cli_checks_optional_transfer_before_persistence(tmp_path, capsys):
+    """Transfer-bearing candidates must pass structural checks before recording."""
+    import pytest
+    example = json.loads((ROOT / 'eval/rsi/transfer_example.json').read_text(encoding='utf8'))
+    contract = {key: 'example' for key in ('component', 'failure_class', 'mechanism', 'predicted_fixes', 'predicted_breaks', 'invariants', 'falsifier', 'rollback')}
+    verdict = tmp_path / 'verdict.json'
+    verdict.write_text(json.dumps({'status': 'PASS'}), encoding='utf8')
+    path = tmp_path / 'contract.json'
+    def decide(name):
+        path.write_text(json.dumps(contract), encoding='utf8')
+        return runner.main(['decide', '--output', str(tmp_path / name), '--candidate', name, '--verdict', str(verdict), '--contract', str(path), '--acceptance-ref', 'test'])
+    assert decide('ordinary') == 0
+    contract['transfer'] = example
+    assert decide('valid') == 0
+    for name, edit in [('missing', lambda t: t.update(relation_evidence='')), ('reverse', lambda t: t.update(target_edges=[['object', 'actor']]))]:
+        proposal = json.loads(json.dumps(example))
+        edit(proposal)
+        proposal['action'] = 'SENSITIVE_ACTION_MARKER'
+        contract['transfer'] = proposal
+        with pytest.raises(ValueError, match='transfer assessment abstained') as exc:
+            decide(name)
+        assert 'SENSITIVE_ACTION_MARKER' not in str(exc.value)
+        assert not (tmp_path / name / 'checkpoints.sqlite3').exists()
+
+
+def test_promote_rechecks_preexisting_transfer_receipt(tmp_path):
+    """Preexisting accepted receipts cannot bypass the transfer check."""
+    import pytest
+    proposal = json.loads((ROOT / 'eval/rsi/transfer_example.json').read_text(encoding='utf8'))
+    proposal['target_edges'] = [['object', 'actor']]
+    _, evaluator = runner.load_battery()
+    receipt = {'gate': {'status': 'PASS', 'evaluator_hash': evaluator}, 'acceptance_ref': 'test', 'contract': {'transfer': proposal}}
+    conn = runner.checkpoint(tmp_path / 'checkpoints.sqlite3')
+    conn.execute('INSERT INTO decisions VALUES (?,?,?,?)', ('prior', 'PASS', 'test', json.dumps(receipt)))
+    conn.commit()
+    conn.close()
+    with pytest.raises(ValueError, match='transfer assessment abstained'):
+        runner.promote(tmp_path, 'prior')
+
+
+def test_verify_final_lock_and_promote_cli_single_use(tmp_path):
+    """Single-use final locks reject mismatches, partial CLI args, and reused use_ids."""
+    import pytest
+
+    _, evaluator = runner.load_battery()
+    receipt = {
+        'gate': {'status': 'PASS', 'evaluator_hash': evaluator},
+        'acceptance_ref': 'acc-1',
+        'contract': {'artifacts': []},
+    }
+    raw_receipt = json.dumps(receipt)
+    winner_digest = runner.digest(raw_receipt.encode('utf-8'))
+    conn = runner.checkpoint(tmp_path / 'checkpoints.sqlite3')
+    conn.execute('INSERT INTO decisions VALUES (?,?,?,?)', ('cand', 'PASS', 'acc-1', raw_receipt))
+    conn.commit()
+    conn.close()
+
+    lock = {
+        'suite_digest': 's1',
+        'verifier_digest': evaluator,
+        'runner_digest': 'r1',
+        'model_revision': 'm1',
+        'route_digest': 'rt1',
+        'budget': 10,
+        'seeds': [1],
+        'winner_digest': winner_digest,
+        'use_id': 'u-001',
+    }
+    lock_path = tmp_path / 'final.lock.json'
+    used_path = tmp_path / 'used.jsonl'
+    lock_path.write_text(json.dumps(lock), encoding='utf-8')
+
+    # Partial args must fail closed
+    with pytest.raises(ValueError, match='must be provided together'):
+        runner.promote(tmp_path, 'cand', final_lock_path=lock_path)
+
+    # Dry-run verifies without consuming use_id
+    ok = runner.verify_final_lock(
+        lock_path, used_path,
+        expected_verifier_digest=evaluator,
+        expected_winner_digest=winner_digest,
+        consume=False,
+    )
+    assert ok['status'] == 'OK'
+    assert not used_path.exists()
+
+    # Mismatched winner digest fails closed
+    bad = runner.verify_final_lock(
+        lock_path, used_path,
+        expected_verifier_digest=evaluator,
+        expected_winner_digest='wrong',
+        consume=False,
+    )
+    assert bad['status'] == 'INVALID'
+
+    # Consume once succeeds; second consume fails
+    first = runner.verify_final_lock(
+        lock_path, used_path,
+        expected_verifier_digest=evaluator,
+        expected_winner_digest=winner_digest,
+        consume=True,
+    )
+    assert first['status'] == 'OK'
+    second = runner.verify_final_lock(
+        lock_path, used_path,
+        expected_verifier_digest=evaluator,
+        expected_winner_digest=winner_digest,
+        consume=True,
+    )
+    assert second['status'] == 'INVALID'
+    assert 'already consumed' in second['reason']
+
+    # CLI flags propagate into promote and reject consumed lock
+    with pytest.raises(ValueError, match='final lock rejected'):
+        runner.main([
+            'promote', '--output', str(tmp_path), '--candidate', 'cand',
+            '--final-lock', str(lock_path), '--used-ledger', str(used_path),
+        ])
+
+
+def test_pareto_dominates():
+    base = {'success': 0.5, 'mean_usd': 1.0, 'p95_ms': 100.0, 'injected_tokens': 500, 'active_rule_count': 10}
+    better = dict(base, success=0.6)
+    tradeoff = dict(base, success=0.6, mean_usd=1.2)
+    assert runner.pareto_dominates(better, base) is True
+    assert runner.pareto_dominates(base, better) is False
+    assert runner.pareto_dominates(base, base) is False
+    assert runner.pareto_dominates(tradeoff, base) is False

@@ -75,6 +75,8 @@ def validate_skill(skill_file: Path) -> list[str]:
     description = metadata.get("description")
     if not isinstance(name, str) or not name.strip():
         findings.append(f"{label}: frontmatter name must be a non-empty string")
+    elif "\n" in name or "\r" in name:
+        findings.append(f"{label}: frontmatter name must not contain newlines")
     elif name.strip() != label:
         findings.append(f"{label}: frontmatter name {name.strip()!r} does not match directory")
     if not isinstance(description, str) or not description.strip():

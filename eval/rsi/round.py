@@ -433,6 +433,8 @@ def record_decision(output: Path, candidate: str, verdict: dict, *, acceptance_r
     required = {'component','failure_class','mechanism','predicted_fixes','predicted_breaks','invariants','falsifier','rollback'}
     if not required <= contract.keys() or len(contract.get('added_skills', [])) > 1:
         raise ValueError('complete single-component candidate contract required; at most one added skill')
+    if 'transfer' in contract and assess_transfer(contract['transfer'])['status'] != 'candidate':
+        raise ValueError('transfer assessment abstained; inspect role, relation evidence and constraint fields')
     if acceptance_ref and verdict['status'] != 'PASS':
         raise ValueError('only a passing gate can be accepted')
     conn = checkpoint(output / 'checkpoints.sqlite3')
@@ -454,7 +456,8 @@ def record_decision(output: Path, candidate: str, verdict: dict, *, acceptance_r
     return receipt
 
 
-def promote(output: Path, candidate: str, *, apply: bool = False) -> dict:
+def promote(output: Path, candidate: str, *, apply: bool = False,
+            final_lock_path: Path | None = None, used_ledger_path: Path | None = None) -> dict:
     """Plan/apply an accepted single-component candidate and export through the adapter.
 
     Require: passing recorded gate, separate acceptance reference and hashed staged artifacts.
@@ -472,7 +475,23 @@ def promote(output: Path, candidate: str, *, apply: bool = False) -> dict:
         raise ValueError('promotion requires PASS and separate acceptance evidence')
     if receipt['gate'].get('evaluator_hash') != load_battery()[1]:
         raise ValueError('evaluator changed after acceptance; promotion is invalid')
+    if (final_lock_path is None) != (used_ledger_path is None):
+        raise ValueError('final_lock_path and used_ledger_path must be provided together')
+    if final_lock_path is not None:
+        if used_ledger_path is None:
+            raise ValueError('used_ledger_path is required when final_lock_path is provided')
+        lv = verify_final_lock(
+            final_lock_path,
+            used_ledger_path,
+            expected_verifier_digest=str(receipt['gate']['evaluator_hash']),
+            expected_winner_digest=digest(row[0].encode('utf-8')),
+            consume=False,
+        )
+        if lv['status'] != 'OK':
+            raise ValueError(f"final lock rejected: {lv['reason']}")
     contract = receipt['contract']
+    if 'transfer' in contract and assess_transfer(contract['transfer'])['status'] != 'candidate':
+        raise ValueError('transfer assessment abstained; promotion blocked')
     artifacts = contract.get('artifacts', [])
     if not artifacts:
         raise ValueError('candidate contract has no staged artifacts')
@@ -499,19 +518,217 @@ def promote(output: Path, candidate: str, *, apply: bool = False) -> dict:
     result = {'candidate': candidate, 'state': 'planned', 'paths': [str(x[0]) for x in planned],
               'acceptance_ref': receipt['acceptance_ref']}
     if apply:
+        if final_lock_path is not None:
+            lock_result = verify_final_lock(final_lock_path, used_ledger_path,
+                                            expected_verifier_digest=str(receipt['gate']['evaluator_hash']),
+                                            expected_winner_digest=digest(row[0].encode('utf-8')),
+                                            consume=True)
+            if lock_result['status'] != 'OK':
+                raise ValueError(f"final lock rejected: {lock_result['reason']}")
+        preimages: list[tuple[Path, bool, bytes | None, str | None, bytes]] = []
+        written: list[tuple[Path, bool, bytes | None, bytes]] = []
+        before_hashes: list[dict] = []
+        after_hashes: list[dict] = []
         for destination, content in planned:
-            harness_write.write_bytes(destination, content, adapter.BACKUP_RUN)
-        config = adapter.load_harness()
-        if skills:
-            if adapter.sync_skills(config, sorted(skills), apply=True):
-                raise RuntimeError('skill export has unresolved drift; candidate remains unpromoted')
-        else:
-            for sync in adapter.TARGETS.values():
-                sync(config)
-        result['state'] = 'promoted'
-        with (output/'history.jsonl').open('a', encoding='utf-8') as stream:
-            stream.write(json.dumps(result, sort_keys=True)+'\n')
+            existed = destination.exists()
+            old_bytes = destination.read_bytes() if existed else None
+            old_sha = digest(old_bytes) if old_bytes is not None else None
+            preimages.append((destination, existed, old_bytes, old_sha, content))
+            before_hashes.append({'path': str(destination), 'existed': existed, 'sha256': old_sha})
+            after_hashes.append({'path': str(destination), 'sha256': digest(content)})
+        try:
+            for destination, existed, old_bytes, _old_sha, content in preimages:
+                harness_write.write_bytes(destination, content, adapter.BACKUP_RUN)
+                written.append((destination, existed, old_bytes, content))
+            config = adapter.load_harness()
+            if skills:
+                if adapter.sync_skills(config, sorted(skills), apply=True):
+                    raise RuntimeError('skill export has unresolved drift; candidate remains unpromoted')
+            else:
+                for sync in adapter.TARGETS.values():
+                    sync(config)
+        except Exception as exc:
+            blocked: list[str] = []
+            for destination, existed, old_bytes, cand_bytes in reversed(written):
+                try:
+                    if not existed:
+                        if destination.exists() and destination.read_bytes() == cand_bytes:
+                            destination.unlink()
+                        elif destination.exists():
+                            blocked.append(str(destination))
+                    else:
+                        if old_bytes is not None and destination.exists() and destination.read_bytes() == cand_bytes:
+                            harness_write.write_bytes(destination, old_bytes, adapter.BACKUP_RUN)
+                        elif old_bytes is not None and destination.exists():
+                            blocked.append(str(destination))
+                except Exception:
+                    blocked.append(str(destination))
+            if not blocked and written:
+                try:
+                    config = adapter.load_harness()
+                    if skills:
+                        adapter.sync_skills(config, sorted(skills), apply=True)
+                    else:
+                        for sync in adapter.TARGETS.values():
+                            sync(config)
+                except Exception:
+                    blocked.append('<downstream_resync_failed>')
+            rev = {
+                'candidate': candidate,
+                'state': 'recovery_blocked' if blocked else 'reverted',
+                'error': f'{type(exc).__name__}: {exc}',
+                'blocked_paths': blocked,
+                'before': before_hashes,
+                'after': after_hashes,
+                'acceptance_ref': receipt['acceptance_ref'],
+            }
+            with (output / 'history.jsonl').open('a', encoding='utf-8') as stream:
+                stream.write(json.dumps(rev, sort_keys=True) + '\n')
+            raise
+        result.update({'state': 'promoted', 'before': before_hashes, 'after': after_hashes})
+        with (output / 'history.jsonl').open('a', encoding='utf-8') as stream:
+            stream.write(json.dumps(result, sort_keys=True) + '\n')
     return result
+
+
+_FINAL_LOCK_KEYS = {
+    'suite_digest', 'verifier_digest', 'runner_digest', 'model_revision',
+    'route_digest', 'budget', 'seeds', 'winner_digest', 'use_id',
+}
+
+
+def verify_final_lock(
+    lock_path: Path,
+    used_ledger_path: Path,
+    *,
+    expected_verifier_digest: str,
+    expected_winner_digest: str | None = None,
+    consume: bool = False,
+) -> dict:
+    """Validate (and optionally consume) a sealed single-use final-test lock (RSIBench Upgrade #1).
+
+    Fail-closed: rejects missing keys, empty or mismatched verifier_digest, or any reused `use_id`.
+    """
+    if not expected_verifier_digest:
+        return {'status': 'INVALID', 'reason': 'expected_verifier_digest is required'}
+    if not lock_path.is_file():
+        return {'status': 'NOT TESTED', 'reason': f'missing lock: {lock_path}'}
+    lock = json.loads(lock_path.read_text(encoding='utf-8'))
+    missing = sorted(_FINAL_LOCK_KEYS - set(lock.keys()))
+    if missing:
+        return {'status': 'INVALID', 'reason': f'missing keys: {missing}'}
+    if lock['verifier_digest'] != expected_verifier_digest:
+        return {'status': 'INVALID', 'reason': 'verifier_digest mismatch'}
+    if expected_winner_digest is not None and lock['winner_digest'] != expected_winner_digest:
+        return {'status': 'INVALID', 'reason': 'winner_digest mismatch'}
+    if not isinstance(lock['use_id'], str) or not lock['use_id'].strip():
+        return {'status': 'INVALID', 'reason': 'use_id is required'}
+    if consume:
+        used_ledger_path.parent.mkdir(parents=True, exist_ok=True)
+        claim = used_ledger_path.with_name(used_ledger_path.name + '.claim')
+        try:
+            fd = os.open(claim, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        except FileExistsError:
+            return {'status': 'INVALID', 'reason': 'ledger claim is already held'}
+        try:
+            os.close(fd)
+            checked = verify_final_lock(lock_path, used_ledger_path,
+                                        expected_verifier_digest=expected_verifier_digest,
+                                        expected_winner_digest=expected_winner_digest)
+            if checked['status'] != 'OK':
+                return checked
+            with used_ledger_path.open('a', encoding='utf-8') as stream:
+                stream.write(json.dumps({'use_id': checked['use_id'], 'winner_digest': checked['winner_digest']}) + '\n')
+                stream.flush()
+                os.fsync(stream.fileno())
+            return checked
+        finally:
+            claim.unlink()
+    used_ids: set[str] = set()
+    if used_ledger_path.is_file():
+        for ln in used_ledger_path.read_text(encoding='utf-8').splitlines():
+            if ln.strip():
+                used_ids.add(str(json.loads(ln).get('use_id', '')))
+    uid = str(lock['use_id'])
+    if uid in used_ids:
+        return {'status': 'INVALID', 'reason': f'use_id already consumed: {uid}'}
+    return {'status': 'OK', 'use_id': uid, 'winner_digest': str(lock['winner_digest'])}
+
+
+def pareto_dominates(cand_a: dict, cand_b: dict) -> bool:
+    """Return True iff cand_a weakly beats cand_b on all cost/bloat/quality axes with >= 1 strict win (Upgrade #3).
+
+    Axes: higher `success`, lower `mean_usd`, lower `p95_ms`, lower `injected_tokens`, lower `active_rule_count`.
+    """
+    checks = [
+        (float(cand_a['success']), float(cand_b['success']), True),
+        (float(cand_a['mean_usd']), float(cand_b['mean_usd']), False),
+        (float(cand_a['p95_ms']), float(cand_b['p95_ms']), False),
+        (float(cand_a['injected_tokens']), float(cand_b['injected_tokens']), False),
+        (float(cand_a['active_rule_count']), float(cand_b['active_rule_count']), False),
+    ]
+    all_ge = all((a >= b if hi else a <= b) for a, b, hi in checks)
+    any_gt = any((a > b if hi else a < b) for a, b, hi in checks)
+    return all_ge and any_gt
+
+
+def assess_transfer(proposal: dict) -> dict:
+    """Compare supplied directional roles and constraints and preserve proposal evidence.
+
+    Require: mappings use shared role names and include provenance, action, and a falsification measure.
+    Guarantee: missing or conflicting information yields abstention; matches are hypotheses only.
+    """
+    if not isinstance(proposal, dict):
+        raise ValueError('proposal must be an object')
+    missing = []
+    for key in ('source', 'target', 'source_ref', 'action', 'falsification'):
+        if not isinstance(proposal.get(key), str) or not proposal[key].strip():
+            missing.append(key)
+    source = proposal.get('source_roles', {})
+    target = proposal.get('target_roles', {})
+    if not isinstance(source, dict) or not isinstance(target, dict):
+        raise ValueError('roles must be objects')
+    if len(source) < 2 or set(source) != set(target):
+        missing.append('matching directed role names (at least two)')
+    for role in set(source) | set(target):
+        if not isinstance(source.get(role), str) or not source[role].strip() or not isinstance(target.get(role), str) or not target[role].strip():
+            missing.append('role ' + role)
+    left = proposal.get('source_constraints', {})
+    right = proposal.get('target_constraints', {})
+    if not isinstance(left, dict) or not isinstance(right, dict):
+        raise ValueError('constraints must be objects')
+    if not left or set(left) != set(right):
+        missing.append('matching constraint names')
+    for key in set(left) | set(right):
+        if not isinstance(left.get(key), str) or not left[key].strip() or not isinstance(right.get(key), str) or not right[key].strip():
+            missing.append('constraint ' + key)
+    source_edges = proposal.get('source_edges', [])
+    target_edges = proposal.get('target_edges', [])
+    if not isinstance(source_edges, list) or not isinstance(target_edges, list):
+        raise ValueError('directed edges must be lists')
+    if not isinstance(proposal.get('relation_evidence'), str) or not proposal['relation_evidence'].strip():
+        missing.append('relation_evidence')
+    if any(not isinstance(edge, list) or len(edge) != 2 or any(not isinstance(role, str) or role not in source for role in edge) for edge in source_edges + target_edges):
+        missing.append('invalid directed edges')
+    if not source_edges or not target_edges:
+        missing.append('directed edges')
+    elif not any(item == 'invalid directed edges' for item in missing) and {tuple(e) for e in source_edges} != {tuple(e) for e in target_edges}:
+        missing.append('directed edge mismatch')
+    template = proposal.get('action_template', '')
+    if not isinstance(template, str) or not template.strip():
+        missing.append('action_template')
+    translated = ''
+    if isinstance(template, str):
+        placeholders = re.findall(r'\{([^{}]+)\}', template)
+        remainder = re.sub(r'\{[^{}]+\}', '', template)
+        if '{' in remainder or '}' in remainder or not placeholders or any(not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*', role) or role not in target or not isinstance(target[role], str) for role in placeholders):
+            missing.append('invalid action template roles')
+        else:
+            translated = re.sub(r'\{([^{}]+)\}', lambda match: target[match.group(1)], template)
+    conflicts = [key for key in sorted(set(left) & set(right)) if left[key] != right[key]]
+    return {'status': 'abstain' if missing or conflicts else 'candidate',
+            'missing': missing, 'conflicts': conflicts, 'translated_action': '' if missing or conflicts else translated, 'proposal': proposal,
+            'evidence_boundary': 'Structural correspondence is a hypothesis, not evidence of transfer effectiveness.'}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -524,6 +741,8 @@ def main(argv: list[str] | None = None) -> int:
     """
     parser = argparse.ArgumentParser(description='Offline-first harness improvement runner')
     sub = parser.add_subparsers(dest='action', required=True)
+    transfer = sub.add_parser('transfer', help='Assess a local structured transfer proposal')
+    transfer.add_argument('--proposal', type=Path, required=True)
     mining = sub.add_parser('mine')
     mining.add_argument('--traces', type=Path, required=True)
     mining.add_argument('--events', type=Path)
@@ -560,6 +779,8 @@ def main(argv: list[str] | None = None) -> int:
     promoting.add_argument('--output', type=Path, required=True)
     promoting.add_argument('--candidate', required=True)
     promoting.add_argument('--apply', action='store_true')
+    promoting.add_argument('--final-lock', type=Path)
+    promoting.add_argument('--used-ledger', type=Path)
     ledger_check = sub.add_parser('check-ledger')
     ledger_check.add_argument('--output', type=Path, required=True)
     ledger_check.add_argument('--arms', nargs='+', required=True)
@@ -573,7 +794,9 @@ def main(argv: list[str] | None = None) -> int:
     blind.add_argument('--output', type=Path)
     blind.add_argument('--dry', action='store_true')
     args = parser.parse_args(argv)
-    if args.action == 'mine':
+    if args.action == 'transfer':
+        result = assess_transfer(json.loads(args.proposal.read_text(encoding='utf-8')))
+    elif args.action == 'mine':
         exclusions = set(json.loads(args.exclude_sessions.read_text())) if args.exclude_sessions else set()
         result = mine(args.traces, args.events, exclusions)
         args.output.parent.mkdir(parents=True, exist_ok=True)
@@ -620,7 +843,8 @@ def main(argv: list[str] | None = None) -> int:
             args.output.parent.mkdir(parents=True, exist_ok=True)
             args.output.write_text(json.dumps(result, indent=2), encoding='utf-8')
     else:
-        result = promote(args.output, args.candidate, apply=args.apply)
+        result = promote(args.output, args.candidate, apply=args.apply,
+                         final_lock_path=args.final_lock, used_ledger_path=args.used_ledger)
     print(json.dumps({k:v for k,v in result.items() if k not in {'items','command','classes'}}, indent=2))
     return 0
 

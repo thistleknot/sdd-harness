@@ -179,3 +179,9 @@ Failures: invalid scope/provenance/budget fails explicitly; capture hooks fail o
 Validation: reviewed against the spec skill's structural/behavioral notation,
 atomic requirements, acceptance contracts, persistence and closed alternatives.
 User approval: Implement the plan, 2026-10-24; no further confirmation is required.
+
+## Optional relational transfer assessment (2026-12-26)
+
+A user may invoke the RSI round `transfer` command with a local JSON proposal. It compares explicitly mapped directed role labels and required constraint values, retains source citations, proposed action and falsification measure, and reports missing or conflicting evidence as abstention. It never treats matching structure as evidence of effectiveness or promotes changes. The input is data, not instructions. Verify with local positive, conflicting and incomplete fixtures and the normal CLI entry point.
+
+For an RSI candidate whose mechanism relies on an analogy, supply the optional `transfer` object in the candidate contract, using `eval/rsi/transfer_example.json` as the input shape. The RSI `decide` and `promote` entry points assess the supplied directed roles, relation evidence and constraints before accepting the candidate. An abstention blocks that candidate and the diagnostic contains no proposed action. The assessment checks the supplied structure and does not establish the truth or effectiveness of the analogy. Ordinary candidates need no transfer object.

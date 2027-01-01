@@ -510,16 +510,29 @@ def _snapshot_rules_hashes() -> dict[str, str]:
     return hashes
 
 
-def _run_post_batch_gates(*, rules_changed: bool, log_path: Path = DEFAULT_LOG) -> int:
-    """Execute deterministic quality gates in Python right after an opencode batch finishes."""
+def _run_post_batch_gates(
+    *,
+    rules_changed: bool,
+    allow_live_rule_export: bool = False,
+    log_path: Path = DEFAULT_LOG,
+) -> int:
+    """Execute deterministic quality gates in Python right after an opencode batch finishes.
+
+    RSIBench guard (2026-12-29): inferred rule edits stay staged (`needs_review` / dry-run
+    adapter check only) unless `allow_live_rule_export=True` (explicit operator directive or
+    accepted `round.py` receipt).
+    """
     gates: list[tuple[str, list[str]]] = [
         ("validate_skills", [sys.executable, str(HARNESS_ROOT / "scripts" / "validate_skills.py"), "--root", str(SKILLS_ROOT)]),
         ("pytest_aha", [sys.executable, "-m", "pytest", str(HARNESS_ROOT / "test_aha_capture.py"), "-q"]),
         ("adapter_instructions", [sys.executable, str(HARNESS_ROOT / "adapter.py"), "--target", "instructions"]),
     ]
     if rules_changed:
-        gates.append(("adapter_all", [sys.executable, str(HARNESS_ROOT / "adapter.py"), "--target", "all"]))
-        gates.append(("adapter_instructions_apply", [sys.executable, str(HARNESS_ROOT / "adapter.py"), "--target", "instructions", "--apply"]))
+        if allow_live_rule_export:
+            gates.append(("adapter_all", [sys.executable, str(HARNESS_ROOT / "adapter.py"), "--target", "all"]))
+            gates.append(("adapter_instructions_apply", [sys.executable, str(HARNESS_ROOT / "adapter.py"), "--target", "instructions", "--apply"]))
+        else:
+            _log("Post-gate [adapter_instructions_apply] SKIPPED (RSIBench guard: inferred rule change staged pending round.py PASS or operator directive)", log_path)
     for label, cmd in gates:
         proc = subprocess.run(cmd, cwd=str(HARNESS_ROOT), capture_output=True, text=True, check=False, timeout=180)
         _log(f"Post-gate [{label}] rc={proc.returncode}", log_path)

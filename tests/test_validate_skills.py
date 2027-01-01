@@ -24,6 +24,19 @@ import pytest
 from scripts.validate_skills import main, validate_root
 
 
+def test_yaml_block_descriptions_are_valid(tmp_path: Path) -> None:
+    """Accept folded and literal YAML descriptions."""
+    from scripts.validate_skills import validate_skill
+
+    skill = tmp_path / "folded"
+    skill.mkdir()
+    path = skill / "SKILL.md"
+    path.write_text("---\nname: folded\ndescription: >\n  A folded\n  description.\n---\n", encoding="utf-8")
+    assert validate_skill(path) == []
+    path.write_text("---\nname: folded\ndescription: |\n  First line.\n  Second line.\n---\n", encoding="utf-8")
+    assert validate_skill(path) == []
+
+
 @pytest.fixture
 def skill_store(tmp_path: Path) -> Path:
     """Build four packages covering valid and invalid structures.
